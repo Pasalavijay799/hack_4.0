@@ -482,6 +482,29 @@ def keywords(text):
     }
 
 
+def select_groq_records(events: list[dict], question: str, matches: list[Review], limit: int = 24) -> list[dict]:
+    if len(events) <= limit:
+        return events
+    priority_ids = set(issues(events))
+    for review in matches:
+        priority_ids.update(review.source_ids)
+    terms = keywords(question)
+    chosen: list[dict] = []
+    seen: set[str] = set()
+    for bucket in (
+        [e for e in events if e["id"] in priority_ids],
+        [e for e in events if terms and (terms & keywords(f"{e['title']} {e['procedure']} {e['hospital']} {e['medicine'] or ''} {e['excerpt']}"))],
+        events,
+    ):
+        for event in bucket:
+            if event["id"] not in seen:
+                chosen.append(event)
+                seen.add(event["id"])
+                if len(chosen) >= limit:
+                    return chosen
+    return chosen
+
+
 @app.post("/api/patients/{patient}/ask")
 async def ask(patient: str, query: Query, request: Request):
     events = timeline(patient)
@@ -586,10 +609,11 @@ async def ask(patient: str, query: Query, request: Request):
     follow_up = ""
     if groq:
         try:
-            # Cap outbound review data. Only send verified matches for this patient.
+            # Cap outbound review & record data to keep Groq fast and within TPM limits.
             matches = matches[:5]
             history_turns = [{"role": t.role, "text": t.text} for t in query.history]
-            generated = await groq_api.generate(groq, query.question, events, matches, history_turns)
+            scoped_events = select_groq_records(events, query.question, matches)
+            generated = await groq_api.generate(groq, query.question, scoped_events, matches, history_turns)
             if matches:
                 # A second session may have closed a task while generation was running.
                 current = {r.document_id for r in open_reviews(patient, events)}

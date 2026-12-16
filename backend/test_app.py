@@ -73,7 +73,8 @@ class WorkspaceTests(unittest.TestCase):
         body = self.post.await_args.kwargs["json"]
         self.assertTrue(body["response_format"]["json_schema"]["strict"])
         evidence = json.loads(body["messages"][1]["content"])
-        self.assertEqual(len(evidence["records"]), 51)
+        self.assertEqual(len(evidence["records"]), 24)
+        self.assertTrue({"S1-M22", "S1-E26"} <= {r["id"] for r in evidence["records"]})
         self.assertEqual([r["id"] for r in evidence["open_reviews"]], ["R-01"])
         self.assertNotIn("P001", json.dumps(body))
         self.assertNotIn("gsk_offline", json.dumps(body))
