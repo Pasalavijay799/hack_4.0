@@ -229,3 +229,57 @@ class WorkspaceTests(unittest.TestCase):
             self.assertIn("ORDER BY seq DESC", sql)
             self.assertIn("patient=%s", sql)
             self.assertEqual(params, ("P001",))
+
+    def test_auto_mode_triggers_hindsight_only_for_handoff_questions(self):
+        self.fake.arecall = AsyncMock(return_value=SimpleNamespace(results=[
+            SimpleNamespace(document_id="R-01-v1"),
+        ]))
+        self.post.return_value = httpx.Response(200, json={"choices": [{
+            "finish_reason": "stop",
+            "message": {"content": json.dumps({
+                "summary": "Willard had a colonoscopy and annual checkups.",
+                "claims": [{"text": "Checkup at Berkshire Medical Center Inc.", "source_ids": ["S1-E26"]}],
+                "follow_up": "Check medication reconciliation?",
+            })},
+        }]})
+        general = self.ask(
+            "auto", headers=GROQ | HEADERS, engine="groq",
+            question="Summarize his checkups and colonoscopy",
+            history=[{"role": "user", "text": "Hi"}],
+        ).json()
+        self.assertEqual(general["engine"], "groq")
+        self.assertFalse(general["hindsight_used"])
+        self.assertEqual(general["summary"], "Willard had a colonoscopy and annual checkups.")
+        self.assertEqual(general["follow_up"], "Check medication reconciliation?")
+        self.fake.arecall.assert_not_awaited()
+
+        handoff = self.ask(
+            "auto", headers=GROQ | HEADERS, engine="groq",
+            question="What follow-ups are still open in Hindsight?",
+        ).json()
+        self.assertTrue(handoff["hindsight_used"])
+        self.assertEqual(handoff["hindsight_action"], "recalled")
+        self.assertEqual(handoff["mode"], "cloud")
+        self.assertEqual([r["id"] for r in handoff["reviews"]], ["R-01"])
+        self.fake.arecall.assert_awaited_once()
+
+    def test_chat_retain_and_review_retain_persist_sql_and_hindsight(self):
+        self.fake.aretain = AsyncMock(return_value=SimpleNamespace(success=True, items_count=1, var_async=False))
+        chat_res = self.ask(
+            "auto", headers=GROQ | HEADERS, engine="groq",
+            question="Remember to verify Hydrochlorothiazide with Community Health Programs",
+        ).json()
+        self.assertEqual(chat_res["hindsight_action"], "retained")
+        self.assertTrue(chat_res["hindsight_used"])
+        self.fake.aretain.assert_awaited_once()
+        self.post.assert_not_awaited()
+
+        form_res = self.client.post(
+            PATIENT + "/reviews",
+            json={"note": "Confirm Naproxen with Berkshire Medical", "source_ids": ["S1-M09"], "retain": True},
+            headers=HEADERS,
+        ).json()
+        self.assertTrue(form_res["synced"])
+        self.assertEqual(self.fake.aretain.await_count, 2)
+        timeline_reviews = {r["id"]: r for r in self.client.get(PATIENT + "/timeline").json()["reviews"]}
+        self.assertTrue(timeline_reviews[form_res["id"]]["synced"])

@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowDownWideNarrow, ArrowRight, ArrowUp, ArrowUpRight, ArrowUpWideNarrow, BookOpenText,
   Brain, Check, ChevronDown, ChevronRight, CircleHelp, ClipboardList, Cloud, FileText,
@@ -8,7 +8,11 @@ import {
 } from 'lucide-react'
 import '@fontsource-variable/inter'
 import './style.css'
-import { api, ApiError, day, type Answer, type Engine, type Mode, type Patient, type RecordItem, type Review, type Workspace } from './api'
+import {
+  api, ApiError, day,
+  type Answer, type ChatEntry, type Engine, type Mode, type Patient,
+  type ProviderStatus, type RecordItem, type Review, type Turn, type Workspace,
+} from './api'
 import { Wave } from './Wave'
 import { Dialog, NoteForm, ProviderPanel, SourceCards, type Panel } from './panels'
 
@@ -28,14 +32,19 @@ function App() {
   const [ascending, setAscending] = useState(false)
   const [mode, setMode] = useState<Mode>('memory')
   const [input, setInput] = useState('')
-  const [question, setQuestion] = useState('')
-  const [answer, setAnswer] = useState<Answer>()
+  const [thread, setThread] = useState<ChatEntry[]>([])
+  const [config, setConfig] = useState<ProviderStatus>()
+  const [agentOn, setAgentOn] = useState(true)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
+  const chatRef = useRef<HTMLDivElement>(null)
+
+  const latest = thread[thread.length - 1]
+  const question = latest?.question ?? ''
+  const answer = latest?.answer
 
   function clearQuestion() {
-    setAnswer(undefined)
-    setQuestion('')
+    setThread([])
     setInput('')
   }
   function changePatient(patient: string) {
@@ -53,6 +62,12 @@ function App() {
     }
     setPanel(undefined)
   }
+  useEffect(() => {
+    api<ProviderStatus>('/config').then(setConfig).catch(() => {})
+  }, [])
+  useEffect(() => {
+    if (chatRef.current) chatRef.current.scrollTop = chatRef.current.scrollHeight
+  }, [thread.length])
   useEffect(() => {
     let active = true
     setRevoked(false)
@@ -165,21 +180,40 @@ function App() {
       setNotice(msg)
     })
   }
-  function ask(text: string, selected = mode, engine: Engine = 'local') {
-    if (!text.trim() || busy) return
+  function ask(text: string, selected?: Mode, engine?: Engine) {
+    const clean = text.trim()
+    if (!clean || busy) return
+    const useAgent = id === 'P001' && Boolean(config?.groq_configured) && (engine ? engine === 'groq' : agentOn)
+    const chosenEngine: Engine = engine ?? (useAgent ? 'groq' : 'local')
+    let chosenMode: Mode = selected ?? mode
+    if (!selected && useAgent && chosenMode === 'memory' && config?.hindsight_configured) {
+      chosenMode = 'auto'
+    }
+    const history: Turn[] = thread.slice(-3).flatMap(entry => [
+      { role: 'user', text: entry.question },
+      { role: 'assistant', text: entry.answer.summary || entry.answer.claims.map(c => c.text).join(' ') || 'Reviewed records.' },
+    ])
     transaction(async () => {
-      const result = await api<Answer>(endpoint + '/ask', { question: text.trim(), mode: selected, engine },
-        selected === 'cloud', engine === 'groq')
-      setAnswer(result)
-      setQuestion(text.trim())
+      const result = await api<Answer>(
+        endpoint + '/ask',
+        { question: clean, mode: chosenMode, engine: chosenEngine, history },
+        chosenMode === 'cloud' || chosenMode === 'auto',
+        chosenEngine === 'groq',
+      )
+      setThread(prev => [...prev, { id: String(Date.now()) + '-' + prev.length, question: clean, answer: result }])
       setInput('')
-      setMode(selected === 'cloud' ? 'memory' : selected)
+      if (chosenMode === 'records') setMode('records')
+      else setMode('memory')
+      if (result.hindsight_action === 'retained') {
+        setData(await api<Workspace>(endpoint + '/timeline'))
+        setNotice('Saved to SQL & retained in Hindsight.')
+      }
       setPanel(undefined)
     })
   }
   function switchMode(next: Mode) {
+    setMode(next)
     if (question) ask(question, next)
-    else setMode(next)
   }
 
   function references(ids: string[]) {
@@ -292,27 +326,43 @@ function App() {
             <button aria-pressed={mode === 'records'} disabled={busy} onClick={() => switchMode('records')}><Files/>Records only</button>
             <button aria-pressed={mode === 'memory'} disabled={busy} onClick={() => switchMode('memory')}><Brain/>With memory</button>
           </div>
-          {answer ? <div className="response scroll" key={question + answer.mode + answer.engine} aria-live="polite">
-            <div className="bubble">{question}</div>
-            <div className="answer-label"><Sparkles/>{answer.engine === 'groq' && 'Groq · '}
-              {answer.mode === 'cloud' ? 'Hindsight recall' : answer.mode === 'records' ? 'Records only' : 'Local memory'}</div>
-            {answer.notice && <div role="status" className="error">{answer.notice}</div>}
-            {answer.engine === 'groq' && flag.length > 0 &&
-              (answer.claims.some(c => c.source_ids.some(id => flag.includes(id))) || /medicine|medication/i.test(question)) &&
-              <button className="discrepancy" onClick={() => setPanel({type:'sources', sources:flag})}>
-                <TriangleAlert/><span>{flag_detail || 'A completed medication appears on a later list. Current use is unconfirmed.'} <strong>Compare sources</strong></span>
-              </button>}
-            {answer.engine === 'local' && reviewMatches(answer)}
-            {answer.claims.length ? answer.claims.map((claim, index) => <div className="claim" key={index}>
-              <p>{claim.text}</p>
-              {claim.review_ids?.length ? <small className="subtle">Review {claim.review_ids.join(', ')}</small> : null}
-              {references(claim.source_ids)}
-            </div>) : <p className="subtle">{answer.engine === 'groq' ? 'Groq returned no supported answer for this question.'
-              : 'No matching record excerpts. Try asking about medications or clinical history.'}</p>}
-            {answer.engine === 'groq' && <>
-              {reviewMatches(answer)}
-              <p className="subtle">Generated by {answer.model}. Check the source excerpts for accuracy.</p>
-            </>}
+          {thread.length ? <div className="response scroll" ref={chatRef} aria-live="polite">
+            {thread.map(entry => {
+              const res = entry.answer
+              const q = entry.question
+              const badge = res.hindsight_action === 'retained'
+                ? 'Agent · SQL + Hindsight retained'
+                : res.hindsight_used
+                  ? (res.engine === 'groq' ? 'Groq Agent · Hindsight → SQL' : 'Hindsight → SQL')
+                  : res.engine === 'groq'
+                    ? (res.mode === 'records' ? 'Groq Agent · Records only' : 'Groq Agent · SQL')
+                    : (res.mode === 'records' ? 'Records only' : 'Local SQL')
+              return <div className="turn" key={entry.id}>
+                <div className="bubble">{q}</div>
+                <div className="answer-label"><Sparkles/>{badge}</div>
+                {res.notice && <div role="status" className="error">{res.notice}</div>}
+                {res.summary && <p className="agent-summary">{res.summary}</p>}
+                {res.engine === 'groq' && flag.length > 0 &&
+                  (res.claims.some(c => c.source_ids.some(sid => flag.includes(sid))) || /medicine|medication|discrepanc/i.test(q)) &&
+                  <button className="discrepancy" onClick={() => setPanel({type:'sources', sources:flag})}>
+                    <TriangleAlert/><span>{flag_detail || 'A completed medication appears on a later list. Current use is unconfirmed.'} <strong>Compare sources</strong></span>
+                  </button>}
+                {res.engine === 'local' && reviewMatches(res)}
+                {res.claims.length ? res.claims.map((claim, index) => <div className="claim" key={index}>
+                  <p>{claim.text}</p>
+                  {claim.review_ids?.length ? <small className="subtle">Review {claim.review_ids.join(', ')}</small> : null}
+                  {references(claim.source_ids)}
+                </div>) : !res.summary && <p className="subtle">{res.engine === 'groq' ? 'No supported claims found in the available records.'
+                  : 'No matching record excerpts. Try asking about medications or clinical history.'}</p>}
+                {res.engine === 'groq' && <>
+                  {reviewMatches(res)}
+                  {res.follow_up && <button className="followup-chip" disabled={busy} onClick={() => ask(res.follow_up!)}>
+                    <span>Next: {res.follow_up}</span><ArrowUpRight/>
+                  </button>}
+                  <p className="subtle">Generated by {res.model}. Check the source excerpts for accuracy.</p>
+                </>}
+              </div>
+            })}
           </div> : <div className="intro">
             <Wave/>
             <h3>Ask about {firstName}’s history</h3>
@@ -323,15 +373,18 @@ function App() {
           </div>}
           <div className="composer">
             <form onSubmit={e => {e.preventDefault(); ask(input)}}>
-              <input aria-label="Question about this patient" placeholder="Ask about this patient…" value={input}
+              <input aria-label="Question about this patient" placeholder={id === 'P001' && config?.groq_configured && agentOn ? 'Ask MediBridge Agent (or "Remember to ...")…' : 'Ask about this patient…'} value={input}
                 onChange={e => setInput(e.target.value)} maxLength={600} disabled={busy || !events.length}/>
               <button type="submit" className="send" aria-label="Ask question" disabled={busy || !input.trim()}>
                 {busy ? <LoaderCircle className="spin"/> : <ArrowUp/>}</button>
             </form>
-            <small>{answer?.mode === 'cloud' || answer?.engine === 'groq' || answer?.notice
-              ? <><Cloud/>Next search is local</> : <><Monitor/>Local search · No credits</>}
-              {id === 'P001' && <button className="try-groq" disabled={busy} onClick={() => setPanel({type:'mode'})}>
-                <Sparkles/>Ask Groq<ChevronRight/></button>}</small>
+            <small>{id === 'P001' && config?.groq_configured ? <>
+              <button type="button" className="mode-toggle" disabled={busy} onClick={() => setAgentOn(!agentOn)}>
+                {agentOn ? <><Sparkles/>AI Agent{config.hindsight_configured ? ' · Hindsight auto' : ' · SQL'}</> : <><Monitor/>Local search · 0 credits</>}
+              </button>
+              <button className="try-groq" disabled={busy} onClick={() => setPanel({type:'mode'})}>
+                <Cloud/>API test<ChevronRight/></button>
+            </> : <><Monitor/>Local search · No credits</>}</small>
           </div>
         </section>
       </div>
@@ -344,7 +397,9 @@ function App() {
         <button className="primary" onClick={() => addReview(panel.sources)}><Plus/>Add review</button>
       </>}
       {panel.type === 'edit' && <NoteForm events={events} ids={panel.sources} busy={busy}
-        save={(note, source_ids) => changeReview('', {note, source_ids}, 'Review saved locally. Try asking about open follow-ups.')}/>}
+        canRetain={id === 'P001' && Boolean(config?.hindsight_configured)}
+        save={(note, source_ids, retain) => changeReview('', {note, source_ids, retain},
+          retain ? 'Saved to SQL & retained in Hindsight.' : 'Review saved to SQL. Try asking about open follow-ups.', retain)}/>}
       {panel.type === 'help' && <>
         <p>Use synthetic data only. This workspace shows source excerpts and saved notes, without generating medical advice.</p>
         <ol><li>Open the medication discrepancy and check both sources.</li><li>Add a review with a follow-up task, then start a new visit.</li>

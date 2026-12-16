@@ -333,18 +333,35 @@ class Note(BaseModel):
     model_config = ConfigDict(extra="forbid")
     note: Text
     source_ids: list[str] = Field(min_length=1, max_length=6)
+    retain: bool = False
 
 
 @app.post("/api/patients/{patient}/reviews", status_code=201)
-def save_review(patient: str, data: Note):
+async def save_review(patient: str, data: Note, request: Request):
+    if data.retain and (patient != "P001" or request.headers.get("X-MediBridge-Cloud") != "once"):
+        raise HTTPException(403, "Confirm one cloud operation for demo patient P001.")
     valid = {e["id"] for e in timeline(patient)}
-    if not set(data.source_ids) <= valid:
+    sources = list(dict.fromkeys(data.source_ids))
+    if not set(sources) <= valid:
         raise HTTPException(400, "Choose a source from this patient's timeline.")
     rid = "R-" + uuid4().hex[:8].upper()
     with database() as db:
         db.execute("INSERT INTO reviews(patient,id,note,sources) VALUES (?,?,?,?)",
-                   (patient, rid, data.note, json.dumps(list(dict.fromkeys(data.source_ids)))))
-    return {"id": rid, "version": 1, "synced": False}
+                   (patient, rid, data.note, json.dumps(sources)))
+    synced = False
+    notice = None
+    if data.retain:
+        try:
+            async with cloud(request, patient) as (client, bank):
+                synced = await retain_review(client, bank, Review(rid, 1, data.note, tuple(sources)))
+            if synced:
+                with database() as db:
+                    db.execute("UPDATE reviews SET synced=1 WHERE patient=? AND id=?", (patient, rid))
+            else:
+                notice = "Saved to database; Hindsight did not confirm sync."
+        except HTTPException as exc:
+            notice = f"Saved to database; {exc.detail}"
+    return {"id": rid, "version": 1, "synced": synced, "notice": notice}
 
 
 @app.post("/api/patients/{patient}/reviews/{rid}/close")
@@ -360,16 +377,26 @@ def settings():
     return {**dotenv_values(ROOT / ".env", encoding="utf-8-sig"), **os.environ}
 
 
+def _hindsight_configured(config: dict) -> bool:
+    key = (config.get("HINDSIGHT_API_KEY") or "").strip()
+    bank = (config.get("HINDSIGHT_BANK_ID") or "").strip()
+    url = (config.get("HINDSIGHT_BASE_URL") or "").strip().rstrip("/")
+    return bool(key and not key.startswith("gsk_") and bank and url in {
+        "https://api.hindsight.ai", "https://api.hindsight.vectorize.io"
+    })
+
+
 @app.get("/api/config")
 def provider_status():
     """Configuration presence only. No provider requests or credentials in responses."""
     config = settings()
     storage = "postgres" if database_url() else "sqlite"
+    hindsight_ok = _hindsight_configured(config)
     try:
         groq = groq_api.Settings.read(config)
     except groq_api.GroqError as exc:
-        return {"groq_configured": False, "model": None, "hint": str(exc), "database": storage}
-    return {"groq_configured": True, "model": groq.model, "hint": None, "database": storage}
+        return {"groq_configured": False, "hindsight_configured": hindsight_ok, "model": None, "hint": str(exc), "database": storage}
+    return {"groq_configured": True, "hindsight_configured": hindsight_ok, "model": groq.model, "hint": None, "database": storage}
 
 
 @asynccontextmanager
@@ -407,11 +434,44 @@ async def sync_review(patient: str, rid: str, request: Request):
     return {"synced": True}
 
 
+class Turn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["user", "assistant"]
+    text: Text
+
+
 class Query(BaseModel):
     model_config = ConfigDict(extra="forbid")
     question: Text
-    mode: Literal["records", "memory", "cloud"]
+    mode: Literal["records", "memory", "cloud", "auto"]
     engine: Literal["local", "groq"] = "local"
+    history: list[Turn] = Field(default_factory=list, max_length=8)
+
+
+HINDSIGHT_TERMS = {
+    "hindsight", "memory", "remember", "recall", "recalled", "retain",
+    "open", "outstanding", "pending", "follow", "followup", "followups",
+    "task", "tasks", "unresolved", "review", "reviews", "reviewer",
+    "handover", "handoff", "previous", "prior", "last", "agreed",
+    "discrepancy", "discrepancies", "reconcile", "reconciliation",
+    "missing", "paperwork", "addendum", "verify", "confirm", "unconfirmed",
+}
+
+
+def needs_hindsight(question: str) -> bool:
+    low = question.lower()
+    if any(phrase in low for phrase in ("follow-up", "follow up", "what changed", "left open", "save review", "remember to", "remember:")):
+        return True
+    return bool(set(re.findall(r"[a-z0-9]{3,}", low)) & HINDSIGHT_TERMS)
+
+
+def detect_retain_note(question: str) -> str | None:
+    stripped = question.strip()
+    match = re.match(r"^(?:remember(?:\s+to)?|save\s+(?:review|follow-?up|note)|log\s+follow-?up|retain)\s*[:,-]?\s+(.+)$", stripped, re.IGNORECASE)
+    if not match:
+        return None
+    note = match.group(1).strip()
+    return note if len(note) >= 6 else None
 
 
 def keywords(text):
@@ -433,6 +493,47 @@ async def ask(patient: str, query: Query, request: Request):
             groq = groq_api.Settings.read(settings())
         except groq_api.GroqError as exc:
             raise HTTPException(503, str(exc)) from None
+
+    retain_note = detect_retain_note(query.question) if query.mode in ("auto", "cloud") else None
+    if retain_note and patient == "P001" and request.headers.get("X-MediBridge-Cloud") == "once":
+        flag_ids = issues(events)
+        sources = flag_ids if flag_ids else ([events[0]["id"]] if events else [])
+        if sources:
+            rid = "R-" + uuid4().hex[:8].upper()
+            with database() as db:
+                db.execute("INSERT INTO reviews(patient,id,note,sources) VALUES (?,?,?,?)",
+                           (patient, rid, retain_note, json.dumps(sources)))
+            review_obj = Review(rid, 1, retain_note, tuple(sources))
+            synced = False
+            notice = None
+            try:
+                async with cloud(request, patient) as (client, bank):
+                    synced = await retain_review(client, bank, review_obj)
+                if synced:
+                    with database() as db:
+                        db.execute("UPDATE reviews SET synced=1 WHERE patient=? AND id=?", (patient, rid))
+                else:
+                    notice = "Saved to SQL database; Hindsight did not confirm sync."
+            except HTTPException as exc:
+                notice = f"Saved to SQL database; {exc.detail}"
+            summary = (
+                f"I saved that follow-up note ({rid}) to the patient's SQL review log"
+                + (" and retained it in Hindsight Cloud so future visits recall it automatically." if synced else ".")
+            )
+            return {
+                "summary": summary,
+                "claims": [{"text": retain_note, "source_ids": sources, "review_ids": [rid]}],
+                "follow_up": "You can click New visit and ask about open follow-ups to verify Hindsight recall.",
+                "reviews": [{"id": rid, "version": 1, "note": retain_note, "source_ids": sources}],
+                "mode": "cloud" if synced else "memory",
+                "engine": "groq" if groq else "local",
+                "model": groq.model if groq else None,
+                "notice": notice,
+                "memory_status": "matched",
+                "hindsight_used": synced,
+                "hindsight_action": "retained" if synced else None,
+            }
+
     terms = keywords(query.question)
     pending = bool(terms & {"open", "outstanding", "pending", "follow", "tasks", "task", "unresolved", "review", "reviews", "reconciliation"})
     medication = bool(terms & {
@@ -450,42 +551,64 @@ async def ask(patient: str, query: Query, request: Request):
     matches = []
     warnings = []
     mode = query.mode
+    hindsight_used = False
+    hindsight_action = None
+    want_cloud = query.mode == "cloud" or (
+        query.mode == "auto" and patient == "P001" and needs_hindsight(query.question)
+        and request.headers.get("X-MediBridge-Cloud") == "once"
+    )
     if query.mode != "records":
         active = open_reviews(patient, events)
-        if query.mode == "cloud":
+        if want_cloud:
             try:
                 async with cloud(request, patient) as (client, bank):
                     hits = await recall_reviews(client, bank, query.question, active)
                 current = {r.document_id for r in open_reviews(patient, events)}
                 matches = [r for r in hits if r.document_id in current]
+                mode = "cloud"
+                hindsight_used = True
+                hindsight_action = "recalled"
             except HTTPException as exc:
-                if not groq or exc.status_code != 503:
+                if query.mode == "cloud" and (not groq or exc.status_code != 503):
                     raise
-                mode = "records"
-                warnings.append("Hindsight unavailable. Used hospital records only.")
+                if query.mode == "auto":
+                    mode = "memory"
+                    matches = [r for r in active if pending or terms & keywords(r.note)]
+                    warnings.append("Hindsight unavailable. Matched SQL review log locally.")
+                else:
+                    mode = "records"
+                    warnings.append("Hindsight unavailable. Used hospital records only.")
         else:
+            mode = "memory"
             matches = [r for r in active if pending or terms & keywords(r.note)]
     engine = "local"
+    summary = ""
+    follow_up = ""
     if groq:
         try:
             # Cap outbound review data. Only send verified matches for this patient.
             matches = matches[:5]
-            claims = await groq_api.generate(groq, query.question, events, matches)
+            history_turns = [{"role": t.role, "text": t.text} for t in query.history]
+            generated = await groq_api.generate(groq, query.question, events, matches, history_turns)
             if matches:
                 # A second session may have closed a task while generation was running.
                 current = {r.document_id for r in open_reviews(patient, events)}
                 if any(r.document_id not in current for r in matches):
                     raise groq_api.GroqError("A review changed during generation.")
-            records = claims
+            records = generated["claims"]
+            summary = generated["summary"]
+            follow_up = generated["follow_up"]
             engine = "groq"
         except groq_api.GroqError as exc:
             current = {r.document_id for r in open_reviews(patient, events)}
             matches = [r for r in matches if r.document_id in current]
             warnings.append(f"{exc} Showing original evidence instead.")
-    return {"claims": records, "reviews": matches, "mode": mode, "engine": engine,
+    return {"summary": summary, "claims": records, "follow_up": follow_up,
+            "reviews": matches, "mode": mode, "engine": engine,
             "model": groq.model if groq and engine == "groq" else None,
             "notice": " ".join(warnings) or None,
-            "memory_status": "off" if mode == "records" else ("matched" if matches else "empty")}
+            "memory_status": "off" if mode == "records" else ("matched" if matches else "empty"),
+            "hindsight_used": hindsight_used, "hindsight_action": hindsight_action}
 
 
 dist = ROOT.parent / "frontend" / "dist"

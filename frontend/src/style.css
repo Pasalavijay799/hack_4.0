@@ -185,6 +185,16 @@ input::placeholder,textarea::placeholder { color: #8290a7 }
 .answer-label svg { width: 17px; height: 17px }
 .review-hit { background: #f2f7ff; border-radius: 12px; padding: 15px; margin-bottom: 12px; font-size: 13px; color: #2754ba }
 .review-hit p { margin-top: 6px }
+.turn + .turn { margin-top: 22px; padding-top: 20px; border-top: 1px dashed #dbe4f1 }
+.agent-summary { font-size: 14.5px; line-height: 1.65; color: #192942; margin: 0 0 14px; font-weight: 450 }
+.followup-chip {
+  display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--blue);
+  background: #f2f7ff; border: 1px solid #d4e3ff; border-radius: 9px; padding: 8px 11px; margin: 4px 0 12px; text-align: left;
+}
+.followup-chip:hover { background: #e5f0ff }
+.followup-chip svg { width: 14px; height: 14px; flex: none }
+.mode-toggle { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: #364b6a; font-weight: 600 }
+.mode-toggle:hover { color: var(--blue) }
 .claim { padding: 13px 0 }
 .answer-label + .claim { border: 0; padding-top: 0 }
 .subtle,.response .subtle,.empty { font-size: 13px; color: var(--soft) }

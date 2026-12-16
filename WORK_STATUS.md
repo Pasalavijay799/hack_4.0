@@ -4,7 +4,7 @@
 > Update `Last Updated` (down to the second, e.g. `YYYY-MM-DD HH:MM:SS +05:30`), `Overall Status`, and `Currently Editing` **before and after every edit**. If `Overall Status` is `IN_PROGRESS` and the timestamp stops advancing, the previous agent stopped mid-task at the file and step shown in `Currently Editing`.
 
 - **Overall Status:** `COMPLETED` (Real-data EHR presentation, Supabase Postgres, 0-credit local defaults, Hindsight templates tailored & 20/20 tests verified)
-- **Last Updated:** `2026-12-17 01:09:40 +05:30`
+- **Last Updated:** `2026-12-17 01:24:06 +05:30`
 - **Active Agent:** Antigravity
 - **Currently Editing:** `None` (idle — finished cleanly)
 
@@ -29,6 +29,7 @@
 - [x] `2026-12-17 00:47:28 +05:30` — Tailored all 3 manifests in `backend/hindsight-templates/` (`01-review-handoff.json`, `02-exact-notes.json`, `03-visit-brief.json`) for real multi-facility EHR medication reconciliation (`S1-M22`/`S1-E26`) and validated JSON syntax.
 - [x] `2026-12-17 00:57:14 +05:30` — Rewrote `README.md` with full system architecture diagram, layer table, API routes, Supabase Postgres + local SQLite setup, and walkthrough; verified 20/20 tests and prepared clean initial Git commit (including `WORK_STATUS.md`, excluding `backend/.env` and local planning PDFs).
 - [x] `2026-12-17 01:09:40 +05:30` — Fixed `.event-list` scrolling (`overflow-y: auto; min-height: 0`) and `.event` row height (`flex: none; min-height: 70px`) + text ellipsis in `frontend/src/style.css` so all 51 timeline rows scroll cleanly without overlapping, rebuilt `frontend/dist/`, and verified `index-CziA6JuR.css` is served at `http://127.0.0.1:8766/`.
+- [x] `2026-12-17 01:24:06 +05:30` — Upgraded chat into a multi-turn conversational clinical agent (`backend/groq_api.py`, `backend/app.py`, `frontend/src/*`): added smart `mode: "auto"` Hindsight intent routing (`needs_hindsight` triggers `arecall` -> Supabase SQL hydration only on handoff/discrepancy/follow-up questions; `detect_retain_note` & `Note.retain` save to SQL + retain to Hindsight), added conversational `summary` + `follow_up` chips + multi-turn thread, passed **22/22** unit tests, rebuilt `frontend/dist/`, and verified live `/api/config` (`groq_configured: true, hindsight_configured: true, database: postgres`).
 
 ## Remaining Technical Work
 - None! Online Supabase Postgres (`p_data` loaded), local SQLite fallback, access grant/revocation, `-Reset` script, frontend build, and all 20 unit tests + live HTTP integration tests are complete and verified.

@@ -89,16 +89,21 @@ export function SourceCards({events, ids}: {events: RecordItem[], ids: string[]}
   })
 }
 
-export function NoteForm({events, ids, busy, save}: {
-  events: RecordItem[], ids: string[], busy: boolean, save: (note: string, ids: string[]) => void
+export function NoteForm({events, ids, busy, canRetain, save}: {
+  events: RecordItem[], ids: string[], busy: boolean, canRetain?: boolean, save: (note: string, ids: string[], retain: boolean) => void
 }) {
   const [text, setText] = useState('')
   const [selected, setSelected] = useState(ids)
-  return <form onSubmit={e => {e.preventDefault(); save(text.trim(), selected)}}>
+  const [retain, setRetain] = useState(Boolean(canRetain))
+  return <form onSubmit={e => {e.preventDefault(); save(text.trim(), selected, retain)}}>
     <label className="field-label" htmlFor="note">Follow-up note</label>
     <textarea id="note" required maxLength={600} placeholder="What should the next reviewer follow up on?"
       value={text} onChange={e => setText(e.target.value)}/>
     <div className="form-meta"><span>Clinical follow-up note</span><span>{text.length}/600</span></div>
+    {canRetain && <label className="checkrow">
+      <input type="checkbox" disabled={busy} checked={retain} onChange={e => setRetain(e.target.checked)}/>
+      <span>Also retain in Hindsight Cloud (uses minimal credits)</span>
+    </label>}
     <fieldset>
       <legend className="field-label">Link source records</legend>
       {events.map(e => <label key={e.id} className="checkrow">
@@ -107,6 +112,6 @@ export function NoteForm({events, ids, busy, save}: {
         <span>{e.title}</span><small>{e.id}</small>
       </label>)}
     </fieldset>
-    <button className="primary" disabled={busy || !selected.length || !text.trim()}><Check/>Save review locally</button>
+    <button className="primary" disabled={busy || !selected.length || !text.trim()}><Check/>{retain ? 'Save to SQL & Hindsight' : 'Save review locally'}</button>
   </form>
 }

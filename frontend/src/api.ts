@@ -5,13 +5,18 @@ export type RecordItem = {
 }
 export type Review = { id: string, note: string, source_ids: string[], version: number, closed?: boolean, synced?: boolean }
 export type Workspace = { patient: Patient, events: RecordItem[], flag: string[], flag_detail?: string | null, reviews: Review[] }
-export type Mode = 'records' | 'memory' | 'cloud'
+export type Mode = 'records' | 'memory' | 'cloud' | 'auto'
 export type Engine = 'local' | 'groq'
-export type ProviderStatus = { groq_configured: boolean, model: string | null, hint: string | null }
+export type ProviderStatus = {
+  groq_configured: boolean, hindsight_configured?: boolean, model: string | null, hint: string | null, database?: string
+}
+export type Turn = { role: 'user' | 'assistant', text: string }
 export type Answer = {
+  summary?: string, follow_up?: string, hindsight_used?: boolean, hindsight_action?: 'recalled' | 'retained' | null,
   mode: Mode, engine: Engine, model: string | null, notice: string | null,
   claims: { text: string, source_ids: string[], review_ids?: string[] }[], reviews: Review[]
 }
+export type ChatEntry = { id: string, question: string, answer: Answer }
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
