@@ -21,7 +21,7 @@ from typing import Annotated, Literal
 from . import groq_api
 from .demo import REVIEW
 from .fhir_loader import load_p_data
-from .memory import Review, recall_reviews, retain_review
+from .memory import Review, recall_memory, retain_review
 
 ROOT = Path(__file__).parent
 DEFAULT_DB = ROOT / "workspace.sqlite3"
@@ -458,11 +458,14 @@ HINDSIGHT_TERMS = {
 }
 
 
+GREETINGS = {"hi", "hello", "hey", "ok", "okay", "thanks", "thank", "morning", "evening"}
+
+
 def needs_hindsight(question: str) -> bool:
-    low = question.lower()
-    if any(phrase in low for phrase in ("follow-up", "follow up", "what changed", "left open", "save review", "remember to", "remember:")):
-        return True
-    return bool(set(re.findall(r"[a-z0-9]{3,}", low)) & HINDSIGHT_TERMS)
+    tokens = set(re.findall(r"[a-z0-9]{2,}", question.lower()))
+    if not tokens or tokens <= GREETINGS:
+        return False
+    return True
 
 
 def detect_retain_note(question: str) -> str | None:
@@ -482,19 +485,30 @@ def keywords(text):
     }
 
 
-def select_groq_records(events: list[dict], question: str, matches: list[Review], limit: int = 24) -> list[dict]:
+def select_groq_records(
+    events: list[dict],
+    question: str,
+    matches: list[Review],
+    recalled_event_ids: list[str] | tuple[str, ...] = (),
+    limit: int = 14,
+) -> list[dict]:
     if len(events) <= limit:
         return events
     priority_ids = set(issues(events))
     for review in matches:
         priority_ids.update(review.source_ids)
+    by_id = {e["id"]: e for e in events}
+    recalled_events = [by_id[eid] for eid in recalled_event_ids if eid in by_id]
     terms = keywords(question)
     chosen: list[dict] = []
     seen: set[str] = set()
+    # Include both recent status (top 10) and earlier baseline history (e.g. 2013 cardiac meds)
+    chronological_anchors = [*events[:10], *events[-8:], *events]
     for bucket in (
+        recalled_events,
         [e for e in events if e["id"] in priority_ids],
         [e for e in events if terms and (terms & keywords(f"{e['title']} {e['procedure']} {e['hospital']} {e['medicine'] or ''} {e['excerpt']}"))],
-        events,
+        chronological_anchors,
     ):
         for event in bucket:
             if event["id"] not in seen:
@@ -572,6 +586,8 @@ async def ask(patient: str, query: Query, request: Request):
         ):
             records.append({"text": event["procedure"] if history else event["excerpt"], "source_ids": [event["id"]]})
     matches = []
+    recalled_event_ids: list[str] = []
+    recalled_facts: list[str] = []
     warnings = []
     mode = query.mode
     hindsight_used = False
@@ -582,12 +598,22 @@ async def ask(patient: str, query: Query, request: Request):
     )
     if query.mode != "records":
         active = open_reviews(patient, events)
+        valid_event_ids = [e["id"] for e in events]
         if want_cloud:
             try:
                 async with cloud(request, patient) as (client, bank):
-                    hits = await recall_reviews(client, bank, query.question, active)
+                    hits, recalled_event_ids, recalled_facts = await recall_memory(
+                        client, bank, query.question, active, valid_event_ids
+                    )
                 current = {r.document_id for r in open_reviews(patient, events)}
                 matches = [r for r in hits if r.document_id in current]
+                if query.mode == "auto" and active:
+                    seen_docs = {r.document_id for r in matches}
+                    broad = bool(terms & {"summary", "summarize", "status", "current", "symptom", "symptoms", "doctor", "clinician", "note", "notes", "open", "pending", "follow", "last", "recent"})
+                    for r in active:
+                        if r.document_id not in seen_docs and (broad or (terms & keywords(r.note))):
+                            matches.append(r)
+                            seen_docs.add(r.document_id)
                 mode = "cloud"
                 hindsight_used = True
                 hindsight_action = "recalled"
@@ -612,8 +638,10 @@ async def ask(patient: str, query: Query, request: Request):
             # Cap outbound review & record data to keep Groq fast and within TPM limits.
             matches = matches[:5]
             history_turns = [{"role": t.role, "text": t.text} for t in query.history]
-            scoped_events = select_groq_records(events, query.question, matches)
-            generated = await groq_api.generate(groq, query.question, scoped_events, matches, history_turns)
+            scoped_events = select_groq_records(events, query.question, matches, recalled_event_ids)
+            generated = await groq_api.generate(
+                groq, query.question, scoped_events, matches, history_turns, recalled_facts
+            )
             if matches:
                 # A second session may have closed a task while generation was running.
                 current = {r.document_id for r in open_reviews(patient, events)}

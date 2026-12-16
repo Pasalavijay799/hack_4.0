@@ -39,13 +39,44 @@ async def recall_reviews(
     client: Hindsight, bank_id: str, question: str, open_reviews: Iterable[Review]
 ) -> list[Review]:
     """Only return original, authorized reviews whose current versions matched."""
+    reviews, _, _ = await recall_memory(client, bank_id, question, open_reviews, ())
+    return reviews
+
+
+async def recall_memory(
+    client: Hindsight,
+    bank_id: str,
+    question: str,
+    open_reviews: Iterable[Review],
+    valid_event_ids: Iterable[str],
+) -> tuple[list[Review], list[str], list[str]]:
+    """Recall matching open reviews, linked historical event IDs, and semantic memory facts."""
     result = await client.arecall(
         bank_id=bank_id,
         query=question,
         types=["world", "experience"],
-        max_tokens=512,
+        max_tokens=1024,
     )
-    # One document can produce several facts. Keep the retrieval order, once each.
     current = {review.document_id: review for review in open_reviews}
-    doc_ids = dict.fromkeys(hit.document_id for hit in result.results if hit.document_id)
-    return [current[doc_id] for doc_id in doc_ids if doc_id in current]
+    valid_events = set(valid_event_ids)
+    matched_reviews: list[Review] = []
+    matched_events: list[str] = []
+    seen_reviews: set[str] = set()
+    seen_events: set[str] = set()
+    recalled_facts: list[str] = []
+
+    for hit in result.results:
+        doc_id = getattr(hit, "document_id", None)
+        text = (getattr(hit, "text", None) or "").strip()
+        if text and text not in recalled_facts and len(recalled_facts) < 8:
+            recalled_facts.append(text)
+        if not doc_id:
+            continue
+        if doc_id in current and doc_id not in seen_reviews:
+            matched_reviews.append(current[doc_id])
+            seen_reviews.add(doc_id)
+        elif doc_id in valid_events and doc_id not in seen_events:
+            matched_events.append(doc_id)
+            seen_events.add(doc_id)
+
+    return matched_reviews, matched_events, recalled_facts

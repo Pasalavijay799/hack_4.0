@@ -80,16 +80,23 @@ def _decode_note(doc: dict) -> str:
     return ""
 
 
-def _note_medications(note_text: str) -> str:
-    marker = "# Medications"
+def _note_section(note_text: str, marker: str) -> str:
     idx = note_text.find(marker)
     if idx == -1:
         return ""
     body = note_text[idx + len(marker):].strip()
-    lines = [ln.strip() for ln in body.splitlines() if ln.strip() and not ln.strip().startswith("#")]
-    for ln in lines:
-        return ln
-    return ""
+    lines = []
+    for ln in body.splitlines():
+        s = ln.strip()
+        if s.startswith("#"):
+            break
+        if s:
+            lines.append(s)
+    return " ".join(lines[:2])
+
+
+def _note_medications(note_text: str) -> str:
+    return _note_section(note_text, "# Medications")
 
 
 @lru_cache(maxsize=1)
@@ -113,6 +120,7 @@ def load_p_data() -> tuple[tuple[dict, ...], tuple[dict, ...], tuple[dict, ...]]
 
         docs_by_enc: dict[str, str] = {}
         procs_by_enc: dict[str, list[str]] = {}
+        conds_by_enc: dict[str, list[str]] = {}
         for x in items:
             raw_rows.append({
                 "patient": pid,
@@ -126,14 +134,19 @@ def load_p_data() -> tuple[tuple[dict, ...], tuple[dict, ...], tuple[dict, ...]]
             enc_id = x.get("encounter_id")
             if not enc_id:
                 continue
-            if x.get("resource_type") == "DocumentReference":
+            rt = x.get("resource_type")
+            if rt == "DocumentReference":
                 note = _decode_note(x)
                 if note:
                     docs_by_enc[enc_id] = note
-            elif x.get("resource_type") == "Procedure":
+            elif rt == "Procedure":
                 label = _display(x.get("fhir", {}).get("code"))
                 if label:
                     procs_by_enc.setdefault(enc_id, []).append(label)
+            elif rt == "Condition":
+                label = _display(x.get("fhir", {}).get("code"))
+                if label and not any(skip in label.lower() for skip in ("employment", "labor force", "educated to")):
+                    conds_by_enc.setdefault(enc_id, []).append(label)
 
         encounters = [x for x in items if x.get("resource_type") == "Encounter"]
         encounters.sort(key=_iso_date)
@@ -164,7 +177,10 @@ def load_p_data() -> tuple[tuple[dict, ...], tuple[dict, ...], tuple[dict, ...]]
             enc_id = enc.get("encounter_id") or enc.get("resource_id") or ""
             note = docs_by_enc.get(enc_id, "")
             med_line = _note_medications(note)
+            complaint = _note_section(note, "# Chief Complaint")
+            allergies = _note_section(note, "# Allergies")
             procs = list(dict.fromkeys(procs_by_enc.get(enc_id, [])))
+            conds = list(dict.fromkeys(conds_by_enc.get(enc_id, [])))
 
             is_surgery = enc_class == "IMP" or any("colonoscopy" in p.lower() or "surgical" in p.lower() for p in procs)
             if med_line:
@@ -178,8 +194,16 @@ def load_p_data() -> tuple[tuple[dict, ...], tuple[dict, ...], tuple[dict, ...]]
                 title = enc_type.split(" (")[0]
 
             parts = [f"{enc_type} ({enc_class}) at {hospital}."]
+            if conds:
+                parts.append("Conditions: " + "; ".join(conds[:5]) + ".")
             if procs:
                 parts.append("Procedures: " + "; ".join(procs[:4]) + ".")
+            if complaint and complaint.lower() != "no complaints.":
+                parts.append(f"Chief complaint: {complaint}")
+            elif complaint:
+                parts.append("Chief complaint: No complaints.")
+            if allergies:
+                parts.append(f"Allergies: {allergies}.")
             if med_line:
                 parts.append(f"Recorded medication list: {med_line}.")
             eid = f"S{pid[-1]}-E{seq:02d}"
