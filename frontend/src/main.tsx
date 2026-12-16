@@ -173,11 +173,11 @@ function App() {
   }
   function changeReview(path: string, payload: object, msg: string, live = false) {
     transaction(async () => {
-      await api(endpoint + '/reviews' + path, payload, live)
+      const res = await api<{ synced?: boolean, notice?: string | null }>(endpoint + '/reviews' + path, payload, live)
       setData(await api<Workspace>(endpoint + '/timeline'))
       setPanel(undefined)
       clearQuestion()
-      setNotice(msg)
+      setNotice(res.notice || msg)
     })
   }
   function ask(text: string, selected?: Mode, engine?: Engine) {
@@ -240,7 +240,7 @@ function App() {
       {!review.closed && <div className="review-actions">
         <button disabled={busy} onClick={() => setPanel({type:'close',review})}><Check/>Close review</button>
         {id === 'P001' && !review.synced &&
-          <button disabled={busy} onClick={() => setPanel({type:'retain',review})}><Cloud/>Send to Hindsight</button>}
+          <button disabled={busy} onClick={() => setPanel({type:'retain',review})}><Cloud/>Retry Hindsight sync</button>}
       </div>}
     </article>
   }
