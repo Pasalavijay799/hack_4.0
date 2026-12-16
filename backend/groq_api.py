@@ -39,15 +39,15 @@ class Settings:
 
 class Claim(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    text: str = Field(min_length=1, max_length=500)
-    source_ids: list[str] = Field(min_length=1, max_length=12)
+    text: str = Field(min_length=1, max_length=1000)
+    source_ids: list[str] = Field(min_length=1, max_length=16)
 
 
 class Answer(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    summary: str = Field(default="", max_length=1200)
-    claims: list[Claim] = Field(max_length=8)
-    follow_up: str = Field(default="", max_length=250)
+    summary: str = Field(default="", max_length=4000)
+    claims: list[Claim] = Field(max_length=16)
+    follow_up: str = Field(default="", max_length=600)
 
 
 SYSTEM = """You are MediBridge, a helpful, conversational clinical continuity assistant speaking directly to a doctor reviewing a patient's multi-facility EHR timeline.
@@ -100,7 +100,7 @@ def payload(
         "model": model,
         "temperature": 0.2,
         "reasoning_effort": "low",
-        "max_completion_tokens": 2048,
+        "max_completion_tokens": 3000,
         "messages": [
             {"role": "system", "content": SYSTEM},
             {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
@@ -143,7 +143,13 @@ async def generate(
         choice = response.json()["choices"][0]
         if choice.get("finish_reason") != "stop":
             raise GroqError("Groq returned an incomplete answer.")
-        answer = Answer.model_validate_json(choice["message"]["content"])
+        raw_content = json.loads(choice["message"]["content"])
+        if isinstance(raw_content, dict):
+            if raw_content.get("summary") is None:
+                raw_content["summary"] = ""
+            if raw_content.get("follow_up") is None:
+                raw_content["follow_up"] = ""
+        answer = Answer.model_validate(raw_content)
     except (ValidationError, ValueError, KeyError, IndexError, TypeError, AttributeError):
         raise GroqError("Groq returned an unreadable answer.") from None
 
