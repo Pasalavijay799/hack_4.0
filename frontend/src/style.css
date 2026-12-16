@@ -86,7 +86,7 @@ h2 { display: flex; align-items: center; font-weight: 655; font-size: 19px; gap:
 .hospital-filter:focus-within { border-color: var(--blue) }
 .sort { width: 35px }
 .flag {
-  margin: 0 var(--pad) 5px; gap: 13px; justify-content: start; text-align: left;
+  margin: 0 var(--pad) 5px; gap: 13px; justify-content: start; text-align: left; flex: none;
   background: #fff9ee; border: 1px solid #f7e1b4; border-radius: 11px; padding: 14px 16px;
   font-weight: 440; line-height: 1.4; color: #8b4f09;
 }
@@ -95,14 +95,18 @@ h2 { display: flex; align-items: center; font-weight: 655; font-size: 19px; gap:
 .flag small { display: block; font-size: 12.5px; color: #91662d; margin-top: 2px }
 .flag b { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 13px }
 .flag b svg { width: 16px; height: 16px }
-.event-list { padding: 3px 10px 10px; flex: 1; display: flex; flex-direction: column; --disc: 40px }
+.event-list {
+  padding: 4px 10px 12px; flex: 1; min-height: 0; overflow-y: auto;
+  display: flex; flex-direction: column; --disc: 40px;
+  scrollbar-width: thin; scrollbar-color: #cfd9e6 transparent;
+}
 .event {
-  width: 100%; text-align: left; min-height: 0; flex: 1 1 0; max-height: 96px; position: relative;
-  gap: 18px; justify-content: start; border-radius: 9px; padding: 0 calc(var(--pad) - 9px);
+  width: 100%; text-align: left; flex: none; min-height: 70px; position: relative;
+  gap: 18px; justify-content: start; border-radius: 9px; padding: 12px calc(var(--pad) - 9px);
 }
 .event:hover { background: #f6f9ff }
 .event time { width: 57px; font-size: 13.5px; font-weight: 605; color: #384963; flex: none }
-.event small { display: flex; margin-top: 5px; color: var(--soft); font-size: 12.5px; font-weight: 450; align-items: center; gap: 8px }
+.event small { display: flex; margin-top: 5px; color: var(--soft); font-size: 12.5px; font-weight: 450; align-items: center; gap: 8px; flex-wrap: wrap }
 .marker {
   position: relative; width: var(--disc); height: var(--disc); flex: none; border-radius: 50%;
   display: grid; place-items: center; background: #eaf1ff; color: #2968e6;
@@ -120,9 +124,10 @@ h2 { display: flex; align-items: center; font-weight: 655; font-size: 19px; gap:
 .marker.surgery { background: #f0ecff; color: #7756cc }
 .marker.prescribed { background: #e8f6ff; color: #1186be }
 .marker.followup { background: #e5f7ef; color: #178862 }
-.event-name strong { font-size: 15px; letter-spacing: -.22px }
+.event-name { min-width: 0; flex: 1 }
+.event-name strong { display: block; font-size: 15px; letter-spacing: -.22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .event-name i { height: 3px; width: 3px }
-.event > svg { color: #8696af; margin-left: auto }
+.event > svg { color: #8696af; margin-left: auto; flex: none }
 .event:hover > svg { color: var(--blue) }
 .assistant .card-head { padding-right: calc(var(--pad) - 7px) }
 .spark { width: 22px; height: 22px; stroke: var(--blue); fill: #eaf0ff }
