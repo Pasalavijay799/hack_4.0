@@ -4,7 +4,7 @@
 > Update `Last Updated` (down to the second, e.g. `YYYY-MM-DD HH:MM:SS +05:30`), `Overall Status`, and `Currently Editing` **before and after every edit**. If `Overall Status` is `IN_PROGRESS` and the timestamp stops advancing, the previous agent stopped mid-task at the file and step shown in `Currently Editing`.
 
 - **Overall Status:** `COMPLETED` (Real-data EHR presentation, Supabase Postgres, 0-credit local defaults, Hindsight templates tailored & 20/20 tests verified)
-- **Last Updated:** `2026-12-17 02:13:20 +05:30`
+- **Last Updated:** `2026-12-17 02:19:57 +05:30`
 - **Active Agent:** Antigravity
 - **Currently Editing:** `None` (idle — finished cleanly)
 
@@ -34,6 +34,7 @@
 - [x] `2026-12-17 01:32:32 +05:30` — Made **Add review** (`NoteForm` in `frontend/src/panels.tsx` & `frontend/src/main.tsx`) automatically save to Supabase SQL and retain to Hindsight Cloud on `P001` in one click (keeping Review log retry only if sync failed), rebuilt `frontend/dist/`.
 - [x] `2026-12-17 01:37:31 +05:30` — Relaxed strict Pydantic length caps (`summary` 4000, `follow_up` 600, `claims` 16, `Claim.text` 1000), raised `max_completion_tokens` to 3000, and coerced null `summary`/`follow_up` in `backend/groq_api.py` so verbose/conversational Groq answers validate cleanly; passed **22/22** tests and verified live on `http://127.0.0.1:8766/`.
 - [x] `2026-12-17 02:13:20 +05:30` — Enriched `backend/fhir_loader.py` with FHIR `Condition`s, `Allergies`, and `Chief Complaint`s; added `recall_memory()` (`backend/memory.py`) to recall both historical EHR events and clinician reviews + semantic facts; added one-time `backend/seed_hindsight.py` and seeded **36** longitudinal `P001` clinical events (1979–2026) into Hindsight `Medicine M` (`38` Documents, `103` Memories total); updated `needs_hindsight()`, `select_groq_records(limit=14)`, and `SYSTEM` prompt (`past history + current status`); passed **22/22** unit tests and verified live queries against `http://127.0.0.1:8766/`.
+- [x] `2026-12-17 02:19:57 +05:30` — Added automatic clinical-statement intent detection (`new_note` in `backend/groq_api.py` + `_persist_and_retain()` in `backend/app.py`) so statements like `"now patinet is saying he has fever now"` automatically save to Supabase SQL and retain in Hindsight without needing `"remember"`; updated `frontend/src/main.tsx`, rebuilt `frontend/dist/`, passed **23/23** tests, and verified live.
 
 ## Remaining Technical Work
 - None! Online Supabase Postgres (`p_data` loaded), local SQLite fallback, access grant/revocation, `-Reset` script, frontend build, and all 20 unit tests + live HTTP integration tests are complete and verified.

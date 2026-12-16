@@ -519,6 +519,28 @@ def select_groq_records(
     return chosen
 
 
+async def _persist_and_retain(patient: str, note_text: str, sources: list[str], request: Request) -> tuple[Review, bool, str | None]:
+    rid = "R-" + uuid4().hex[:8].upper()
+    clean_sources = list(dict.fromkeys(sources))
+    with database() as db:
+        db.execute("INSERT INTO reviews(patient,id,note,sources) VALUES (?,?,?,?)",
+                   (patient, rid, note_text, json.dumps(clean_sources)))
+    review_obj = Review(rid, 1, note_text, tuple(clean_sources))
+    synced = False
+    notice = None
+    try:
+        async with cloud(request, patient) as (client, bank):
+            synced = await retain_review(client, bank, review_obj)
+        if synced:
+            with database() as db:
+                db.execute("UPDATE reviews SET synced=1 WHERE patient=? AND id=?", (patient, rid))
+        else:
+            notice = "Saved to SQL database; Hindsight did not confirm sync."
+    except HTTPException as exc:
+        notice = f"Saved to SQL database; {exc.detail}"
+    return review_obj, synced, notice
+
+
 @app.post("/api/patients/{patient}/ask")
 async def ask(patient: str, query: Query, request: Request):
     events = timeline(patient)
@@ -536,32 +558,16 @@ async def ask(patient: str, query: Query, request: Request):
         flag_ids = issues(events)
         sources = flag_ids if flag_ids else ([events[0]["id"]] if events else [])
         if sources:
-            rid = "R-" + uuid4().hex[:8].upper()
-            with database() as db:
-                db.execute("INSERT INTO reviews(patient,id,note,sources) VALUES (?,?,?,?)",
-                           (patient, rid, retain_note, json.dumps(sources)))
-            review_obj = Review(rid, 1, retain_note, tuple(sources))
-            synced = False
-            notice = None
-            try:
-                async with cloud(request, patient) as (client, bank):
-                    synced = await retain_review(client, bank, review_obj)
-                if synced:
-                    with database() as db:
-                        db.execute("UPDATE reviews SET synced=1 WHERE patient=? AND id=?", (patient, rid))
-                else:
-                    notice = "Saved to SQL database; Hindsight did not confirm sync."
-            except HTTPException as exc:
-                notice = f"Saved to SQL database; {exc.detail}"
+            review_obj, synced, notice = await _persist_and_retain(patient, retain_note, sources, request)
             summary = (
-                f"I saved that follow-up note ({rid}) to the patient's SQL review log"
+                f"I saved that follow-up note ({review_obj.id}) to the patient's SQL review log"
                 + (" and retained it in Hindsight Cloud so future visits recall it automatically." if synced else ".")
             )
             return {
                 "summary": summary,
-                "claims": [{"text": retain_note, "source_ids": sources, "review_ids": [rid]}],
+                "claims": [{"text": retain_note, "source_ids": sources, "review_ids": [review_obj.id]}],
                 "follow_up": "You can click New visit and ask about open follow-ups to verify Hindsight recall.",
-                "reviews": [{"id": rid, "version": 1, "note": retain_note, "source_ids": sources}],
+                "reviews": [review_obj],
                 "mode": "cloud" if synced else "memory",
                 "engine": "groq" if groq else "local",
                 "model": groq.model if groq else None,
@@ -650,6 +656,25 @@ async def ask(patient: str, query: Query, request: Request):
             records = generated["claims"]
             summary = generated["summary"]
             follow_up = generated["follow_up"]
+            new_note = (generated.get("new_note") or "").strip()
+            if (
+                new_note
+                and query.mode != "records"
+                and patient == "P001"
+                and request.headers.get("X-MediBridge-Cloud") == "once"
+                and not any(new_note.lower() == r.note.lower() for r in open_reviews(patient, events))
+            ):
+                claim_sources = [sid for c in records for sid in c.get("source_ids", [])]
+                note_sources = claim_sources[:4] or issues(events) or ([events[0]["id"]] if events else [])
+                if note_sources:
+                    saved_rev, synced, save_notice = await _persist_and_retain(patient, new_note, note_sources, request)
+                    matches = [saved_rev, *matches][:5]
+                    if synced:
+                        hindsight_used = True
+                        hindsight_action = "retained"
+                        mode = "cloud"
+                    if save_notice:
+                        warnings.append(save_notice)
             engine = "groq"
         except groq_api.GroqError as exc:
             current = {r.document_id for r in open_reviews(patient, events)}

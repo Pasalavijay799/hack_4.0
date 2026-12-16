@@ -286,3 +286,28 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(self.fake.aretain.await_count, 2)
         timeline_reviews = {r["id"]: r for r in self.client.get(PATIENT + "/timeline").json()["reviews"]}
         self.assertTrue(timeline_reviews[form_res["id"]]["synced"])
+
+    def test_natural_statement_auto_retains_via_groq_new_note(self):
+        self.fake.arecall = AsyncMock(return_value=SimpleNamespace(results=[
+            SimpleNamespace(document_id="S1-E10", text="Viral sinusitis on 2017-03-27."),
+        ]))
+        self.fake.aretain = AsyncMock(return_value=SimpleNamespace(success=True, items_count=1, var_async=False))
+        self.post.return_value = httpx.Response(200, json={"choices": [{
+            "finish_reason": "stop",
+            "message": {"content": json.dumps({
+                "summary": "Logged that the patient currently reports fever. Prior history includes viral sinusitis in 2017.",
+                "claims": [{"text": "Viral sinusitis documented in 2017.", "source_ids": ["S1-E10"]}],
+                "follow_up": "Check current temperature and vitals.",
+                "new_note": "Patient currently reports fever during visit.",
+            })},
+        }]})
+        res = self.ask(
+            "auto", headers=GROQ | HEADERS, engine="groq",
+            question="now patient is saying he has fever now",
+        ).json()
+        self.assertEqual(res["engine"], "groq")
+        self.assertEqual(res["hindsight_action"], "retained")
+        self.assertTrue(res["hindsight_used"])
+        self.fake.aretain.assert_awaited_once()
+        self.assertTrue(any(r["note"] == "Patient currently reports fever during visit." and r["synced"]
+                            for r in self.client.get(PATIENT + "/timeline").json()["reviews"]))

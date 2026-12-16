@@ -373,7 +373,7 @@ function App() {
           </div>}
           <div className="composer">
             <form onSubmit={e => {e.preventDefault(); ask(input)}}>
-              <input aria-label="Question about this patient" placeholder={id === 'P001' && config?.groq_configured && agentOn ? 'Ask MediBridge Agent (or "Remember to ...")…' : 'Ask about this patient…'} value={input}
+              <input aria-label="Question about this patient" placeholder={id === 'P001' && config?.groq_configured && agentOn ? 'Ask MediBridge Agent or report a symptom/update…' : 'Ask about this patient…'} value={input}
                 onChange={e => setInput(e.target.value)} maxLength={600} disabled={busy || !events.length}/>
               <button type="submit" className="send" aria-label="Ask question" disabled={busy || !input.trim()}>
                 {busy ? <LoaderCircle className="spin"/> : <ArrowUp/>}</button>
