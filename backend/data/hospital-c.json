@@ -1,0 +1,12 @@
+[
+  {
+    "id": "C-04", "date": "2024-03-11", "surgery_label": "Fourth surgery",
+    "title": "Surgical report", "kind": "surgery",
+    "excerpt": "Hospital C recorded the fourth procedure. The attached discharge document does not include a medication list."
+  },
+  {
+    "id": "C-05", "date": "2025-08-22", "surgery_label": "Fifth surgery",
+    "title": "Discharge summary", "kind": "stopped", "medicine": "Medicine M",
+    "excerpt": "Medicine M stopped at discharge after the fifth procedure. The reason for stopping was not recorded."
+  }
+]

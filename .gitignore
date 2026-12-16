@@ -1,0 +1,13 @@
+# Local secrets and Python environments
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+backend/.local-review.json
+backend/*.sqlite3*
+frontend/node_modules/
+frontend/dist/
+tmp/ui/

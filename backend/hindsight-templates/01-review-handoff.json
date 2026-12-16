@@ -1,0 +1,10 @@
+{
+  "version": "1",
+  "bank": {
+    "retain_extraction_mode": "concise",
+    "retain_mission": "For each clinical follow-up review, remember the requested action, medication name and order status (active or completed), facility names, dates, and source IDs (such as S1-M22 or S1-E26). Keep open medication reconciliation tasks distinct from completed orders.",
+    "enable_observations": false
+  },
+  "mental_models": [],
+  "directives": []
+}

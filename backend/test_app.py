@@ -1,0 +1,231 @@
+"""Run the web demo with a separate SQLite file and no external calls."""
+import json
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+from fastapi.testclient import TestClient
+import httpx
+from . import app as server
+
+PATIENT = "/api/patients/P001"
+OTHER = "/api/patients/P002"
+HEADERS = {"X-MediBridge-Cloud": "once"}
+GROQ = {"X-MediBridge-Groq": "once"}
+
+
+class WorkspaceTests(unittest.TestCase):
+    def setUp(self):
+        tmp = self.enterContext(TemporaryDirectory())
+        self.enterContext(patch.object(server, "DB", Path(tmp) / "test.sqlite3"))
+        self.config = self.enterContext(patch.object(server, "dotenv_values", return_value={
+            "HINDSIGHT_BASE_URL": "https://api.hindsight.ai",
+            "HINDSIGHT_API_KEY": "offline-test",
+            "HINDSIGHT_BANK_ID": "test-patient",
+        }))
+        self.cloud = self.enterContext(patch.object(server, "Hindsight"))
+        self.fake = self.cloud.return_value
+        self.fake.aclose = AsyncMock()
+        self.enterContext(patch.dict("os.environ", {
+            "GROQ_API_KEY": "gsk_offline", "GROQ_MODEL": "openai/gpt-oss-120b", "GROQ_TIMEOUT_SECONDS": "30",
+        }))
+        self.post = self.enterContext(patch.object(httpx.AsyncClient, "post", new_callable=AsyncMock))
+        self.client = self.enterContext(TestClient(server.app))
+
+    def ask(self, mode, patient=PATIENT, headers=None, **kwargs):
+        return self.client.post(patient + "/ask", json={
+            "mode": mode, "question": "What follow-ups are still open?", **kwargs
+        }, headers=headers)
+
+    def reply(self, ids):
+        answer = {"claims": [{"text": "Generated summary", "source_ids": ids}]}
+        self.post.return_value = httpx.Response(200, json={"choices": [{
+            "finish_reason": "stop", "message": {"content": json.dumps(answer)}
+        }]})
+
+    def test_config_and_local_mode_make_no_provider_calls(self):
+        config = self.client.get("/api/config")
+        self.assertTrue(config.json()["groq_configured"])
+        self.assertNotIn("gsk_offline", config.text)
+        self.assertEqual(self.ask("memory").json()["engine"], "local")
+        with patch.dict("os.environ", {"GROQ_API_KEY": ""}):
+            self.assertFalse(self.client.get("/api/config").json()["groq_configured"])
+            self.assertEqual(self.ask("cloud", headers=GROQ | HEADERS, engine="groq").status_code, 503)
+        self.post.assert_not_awaited()
+        self.cloud.assert_not_called()
+
+    def test_each_provider_needs_its_own_confirmation(self):
+        for patient, mode, headers in [(PATIENT, "records", {}), (OTHER, "memory", GROQ),
+                                       (PATIENT, "cloud", HEADERS), (PATIENT, "cloud", GROQ)]:
+            self.assertEqual(self.ask(mode, patient, headers, engine="groq").status_code, 403)
+        self.post.assert_not_awaited()
+        self.cloud.assert_not_called()
+
+    def test_groq_with_local_memory_resolves_review_sources(self):
+        self.reply(["R-01", "R-01"])
+        result = self.ask("memory", headers=GROQ, engine="groq").json()
+        self.assertEqual(result["engine"], "groq")
+        self.assertEqual(result["claims"][0]["review_ids"], ["R-01"])
+        self.assertEqual(result["claims"][0]["source_ids"], result["reviews"][0]["source_ids"])
+        self.post.assert_awaited_once()
+        body = self.post.await_args.kwargs["json"]
+        self.assertTrue(body["response_format"]["json_schema"]["strict"])
+        evidence = json.loads(body["messages"][1]["content"])
+        self.assertEqual(len(evidence["records"]), 51)
+        self.assertEqual([r["id"] for r in evidence["open_reviews"]], ["R-01"])
+        self.assertNotIn("P001", json.dumps(body))
+        self.assertNotIn("gsk_offline", json.dumps(body))
+        self.cloud.assert_not_called()
+
+    def test_invalid_citations_fall_back_to_evidence(self):
+        for ids in (["S1-M22", "X-99"], ["R-01"], []):
+            self.reply(ids)
+            result = self.ask("records", headers=GROQ, engine="groq").json()
+            self.assertEqual(result["engine"], "local")
+            self.assertTrue(result["notice"])
+            self.assertTrue(result["claims"])
+            self.assertNotIn("Generated summary", str(result))
+            self.assertFalse(json.loads(self.post.await_args.kwargs["json"]["messages"][1]["content"])["open_reviews"])
+
+    def test_groq_rejection_is_sanitized_and_never_retried(self):
+        self.post.return_value = httpx.Response(401, text="provider detail gsk_offline")
+        result = self.ask("memory", headers=GROQ, engine="groq")
+        self.assertEqual(result.json()["engine"], "local")
+        self.assertIn("API key", result.json()["notice"])
+        self.assertNotIn("gsk_offline", result.text)
+        self.post.assert_awaited_once()
+
+    def test_groq_with_hindsight_and_records_fallback(self):
+        self.fake.arecall = AsyncMock(return_value=SimpleNamespace(results=[
+            SimpleNamespace(document_id="R-01-v1"), SimpleNamespace(document_id="other"),
+        ]))
+        self.reply(["R-01"])
+        answer = self.ask("cloud", headers=GROQ | HEADERS, engine="groq").json()
+        self.assertEqual((answer["engine"], answer["mode"]), ("groq", "cloud"))
+        self.assertEqual([r["id"] for r in answer["reviews"]], ["R-01"])
+        self.fake.arecall.side_effect = TimeoutError()
+        self.reply(["S1-M22"])
+        answer = self.ask("cloud", headers=GROQ | HEADERS, engine="groq").json()
+        self.assertEqual((answer["engine"], answer["mode"]), ("groq", "records"))
+        self.assertIn("Hindsight unavailable", answer["notice"])
+        self.assertEqual(answer["reviews"], [])
+
+    def test_timeline_and_sources(self):
+        data = self.client.get(PATIENT + "/timeline").json()
+        self.assertEqual(data["patient"]["name"], "Willard Vandervort")
+        self.assertEqual(data["flag"], ["S1-M22", "S1-E26"])
+        self.assertIn("Hydrochlorothiazide", data["flag_detail"])
+        self.assertEqual(len(data["events"]), 51)
+        self.assertEqual(len({e["hospital"] for e in data["events"]}), 4)
+        for e in data["events"][:10]:
+            self.assertEqual(e, self.client.get(PATIENT + "/sources/" + e["id"]).json())
+        other_data = self.client.get(OTHER + "/timeline").json()
+        self.assertEqual(other_data["patient"]["name"], "Julio Patricio Lucio")
+        self.assertEqual(len(other_data["events"]), 24)
+        self.assertEqual(other_data["flag"], ["S2-M03", "S2-E21"])
+        self.assertIn("Meperidine", other_data["flag_detail"])
+        self.assertEqual(self.client.get(PATIENT + "/fhir?limit=2").json()["total"], 610)
+        self.assertEqual(self.client.get(OTHER + "/fhir?limit=2").json()["total"], 388)
+        self.assertEqual(self.client.get(OTHER + "/sources/S1-M22").status_code, 404)
+        self.assertEqual(self.client.get("/api/patients/P003/timeline").status_code, 403)
+
+    def test_new_visit_persistence_and_closure(self):
+        result = self.client.post(PATIENT + "/reviews", json={"note": "Call next week", "source_ids": ["S1-M22"]})
+        self.assertEqual(result.status_code, 201)
+        rid = result.json()["id"]
+        server.setup()
+        baseline = self.ask("records").json()
+        answer = self.ask("memory").json()
+        self.assertEqual(baseline["claims"], answer["claims"])
+        self.assertEqual(baseline["reviews"], [])
+        self.assertEqual(answer["reviews"][0]["note"], "Call next week")
+        self.assertEqual(self.ask("memory", OTHER).json()["reviews"], [])
+        self.assertEqual(self.client.post(OTHER + f"/reviews/{rid}/close").status_code, 404)
+        self.assertEqual(self.client.post(PATIENT + f"/reviews/{rid}/close").status_code, 200)
+        self.assertNotIn(rid, self.ask("memory").text)
+        self.assertIn(rid, self.client.get(PATIENT + "/timeline").text)
+        self.cloud.assert_not_called()
+        self.config.assert_not_called()
+
+    def test_invalid_sources_and_no_unconfirmed_cloud(self):
+        body = {"note": "Invalid source", "source_ids": ["S1-E26"]}
+        self.assertEqual(self.client.post(OTHER + "/reviews", json=body).status_code, 400)
+        self.assertEqual(self.client.post(PATIENT + "/reviews", json={**body, "note":" "}).status_code, 422)
+        self.assertEqual(self.ask("cloud").status_code, 403)
+        self.assertEqual(self.ask("cloud", OTHER, HEADERS).status_code, 403)
+        self.assertEqual(self.client.post(PATIENT + "/reviews/R-01/retain").status_code, 403)
+        self.cloud.assert_not_called()
+
+    def test_confirmed_cloud_uses_only_matched_reviews(self):
+        self.fake.aretain = AsyncMock(return_value=SimpleNamespace(success=True, items_count=1, var_async=False))
+        self.fake.arecall = AsyncMock(return_value=SimpleNamespace(results=[
+            SimpleNamespace(document_id="R-01-v1"), SimpleNamespace(document_id="unknown"),
+        ]))
+        result = self.client.post(PATIENT + "/reviews/R-01/retain", headers=HEADERS)
+        self.assertEqual(result.json(), {"synced": True})
+        response = self.ask("cloud", headers=HEADERS).json()
+        self.assertEqual([r["id"] for r in response["reviews"]], ["R-01"])
+        self.fake.arecall.assert_awaited_once()
+        self.fake.aretain.assert_awaited_once()
+        self.client.post(PATIENT + "/reviews/R-01/close")
+        self.assertEqual(self.ask("cloud", headers=HEADERS).json()["reviews"], [])
+
+    def test_outage_preserves_local_workspace(self):
+        self.fake.arecall = AsyncMock(side_effect=TimeoutError("provider detail"))
+        result = self.ask("cloud", headers=HEADERS)
+        self.assertEqual(result.status_code, 503)
+        self.assertNotIn("provider detail", result.text)
+        self.assertTrue(self.ask("memory").json()["reviews"])
+        self.fake.aclose.assert_awaited_once()
+
+    def test_revoked_demo_grant_blocks_routes_and_providers(self):
+        revoked = self.client.post(PATIENT + "/access", json={"granted": False})
+        self.assertEqual(revoked.status_code, 200)
+        self.assertFalse(revoked.json()["granted"])
+        listing = {p["id"]: p["granted"] for p in self.client.get("/api/patients").json()}
+        self.assertEqual(listing, {"P001": False, "P002": True})
+
+        self.assertEqual(self.client.get(PATIENT + "/timeline").status_code, 403)
+        self.assertEqual(self.client.get(PATIENT + "/sources/S1-M22").status_code, 403)
+        self.assertEqual(self.client.get(PATIENT + "/fhir").status_code, 403)
+        self.assertEqual(self.client.post(PATIENT + "/reviews", json={"note": "Blocked", "source_ids": ["S1-M22"]}).status_code, 403)
+        self.assertEqual(self.client.post(PATIENT + "/reviews/R-01/close").status_code, 403)
+        self.assertEqual(self.client.post(PATIENT + "/reviews/R-01/retain", headers=HEADERS).status_code, 403)
+        self.assertEqual(self.ask("cloud", headers=GROQ | HEADERS, engine="groq").status_code, 403)
+        self.assertEqual(self.client.post("/api/patients/P003/access", json={"granted": False}).status_code, 403)
+        self.post.assert_not_awaited()
+        self.cloud.assert_not_called()
+
+        restored = self.client.post(PATIENT + "/access", json={"granted": True})
+        self.assertEqual(restored.status_code, 200)
+        self.assertTrue(restored.json()["granted"])
+        self.assertEqual(self.client.get(PATIENT + "/timeline").status_code, 200)
+
+    def test_postgres_url_translates_queries_and_never_leaks_url(self):
+        executed = []
+
+        class FakeConn:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def execute(self, sql, params=()):
+                executed.append((sql, params))
+                return []
+
+        with patch.object(server, "DB", server.DEFAULT_DB), patch.dict(
+            "os.environ", {"DATABASE_URL": "postgresql://postgres:secret@db.example.supabase.co:5432/postgres"}
+        ), patch.object(server.psycopg, "connect", return_value=FakeConn()) as connect:
+            config = self.client.get("/api/config").json()
+            self.assertEqual(config["database"], "postgres")
+            self.assertNotIn("secret", json.dumps(config))
+            self.assertEqual(server.reviews("P001", []), [])
+            connect.assert_called_once()
+            sql, params = executed[0]
+            self.assertIn("ORDER BY seq DESC", sql)
+            self.assertIn("patient=%s", sql)
+            self.assertEqual(params, ("P001",))

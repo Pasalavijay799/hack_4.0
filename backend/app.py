@@ -1,0 +1,493 @@
+"""Local MediBridge workspace for synthetic records. Run via start.ps1."""
+import json
+import os
+import re
+import sqlite3
+from contextlib import asynccontextmanager, closing, contextmanager
+from pathlib import Path
+from urllib.parse import quote
+from uuid import uuid4
+
+from dotenv import dotenv_values
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.staticfiles import StaticFiles
+from hindsight_client import Hindsight
+import psycopg
+from psycopg.rows import dict_row
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from typing import Annotated, Literal
+
+from . import groq_api
+from .demo import REVIEW
+from .fhir_loader import load_p_data
+from .memory import Review, recall_reviews, retain_review
+
+ROOT = Path(__file__).parent
+DEFAULT_DB = ROOT / "workspace.sqlite3"
+DB = DEFAULT_DB
+FALLBACK_PATIENTS = {
+    "P001": {"id": "P001", "name": "Ravi Kumar", "age": 46, "sex": "Male", "site": "Hospital E"},
+    "P002": {"id": "P002", "name": "Anita Rao", "age": 39, "sex": "Female", "site": "Hospital E"},
+}
+
+
+class _DB:
+    def __init__(self, conn, is_postgres: bool):
+        self.conn = conn
+        self.is_postgres = is_postgres
+
+    def execute(self, sql: str, params=()):
+        if self.is_postgres:
+            sql = sql.replace("?", "%s")
+            return self.conn.execute(sql, params) if params else self.conn.execute(sql)
+        return self.conn.execute(sql, params)
+
+    def executemany(self, sql: str, seq_of_params):
+        if self.is_postgres:
+            sql = sql.replace("?", "%s")
+            with self.conn.cursor() as cur:
+                cur.executemany(sql, seq_of_params)
+            return cur
+        return self.conn.executemany(sql, seq_of_params)
+
+
+def _normalize_pg_url(url: str) -> str:
+    if "://" not in url:
+        return url
+    scheme, rest = url.split("://", 1)
+    if "@" not in rest:
+        return url
+    userinfo, host_rest = rest.rsplit("@", 1)
+    if ":" not in userinfo:
+        return url
+    user, password = userinfo.split(":", 1)
+    if any(ch in password for ch in "@#?/:&="):
+        password = quote(password, safe="")
+    return f"{scheme}://{user}:{password}@{host_rest}"
+
+
+def database_url() -> str:
+    if DB != DEFAULT_DB:
+        return ""
+    if "DATABASE_URL" in os.environ:
+        raw = (os.environ.get("DATABASE_URL") or "").strip()
+    else:
+        raw = (dotenv_values(ROOT / ".env", encoding="utf-8-sig").get("DATABASE_URL") or "").strip()
+    return _normalize_pg_url(raw)
+
+
+@contextmanager
+def database():
+    url = database_url()
+    if url:
+        with psycopg.connect(url, row_factory=dict_row, connect_timeout=10, prepare_threshold=None) as connection:
+            yield _DB(connection, True)
+        return
+    with closing(sqlite3.connect(DB)) as connection, connection:
+        connection.row_factory = sqlite3.Row
+        yield _DB(connection, False)
+
+
+def setup():
+    p_patients, p_events, p_raws = load_p_data()
+    with database() as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS patients (
+            id TEXT PRIMARY KEY, name TEXT NOT NULL, age INTEGER NOT NULL,
+            sex TEXT NOT NULL, site TEXT NOT NULL, source_file TEXT NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS events (
+            patient TEXT, id TEXT, hospital TEXT, date TEXT, title TEXT, kind TEXT,
+            procedure TEXT, medicine TEXT, excerpt TEXT, PRIMARY KEY(patient, id))""")
+        seq_col = "seq BIGINT GENERATED ALWAYS AS IDENTITY, " if db.is_postgres else ""
+        db.execute(f"""CREATE TABLE IF NOT EXISTS reviews (
+            {seq_col}patient TEXT, id TEXT, note TEXT, sources TEXT, version INTEGER DEFAULT 1,
+            closed INTEGER DEFAULT 0, synced INTEGER DEFAULT 0, PRIMARY KEY(patient, id))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS grants (
+            patient TEXT PRIMARY KEY, granted INTEGER NOT NULL DEFAULT 1)""")
+        fhir_col = "JSONB" if db.is_postgres else "TEXT"
+        db.execute(f"""CREATE TABLE IF NOT EXISTS fhir_resources (
+            patient TEXT NOT NULL, id TEXT NOT NULL, resource_type TEXT NOT NULL,
+            resource_id TEXT NOT NULL, provider_name TEXT, event_date TEXT,
+            fhir {fhir_col} NOT NULL, PRIMARY KEY(patient, id))""")
+
+        if p_patients:
+            db.executemany(
+                """INSERT INTO patients(id, name, age, sex, site, source_file) VALUES (?,?,?,?,?,?)
+                ON CONFLICT (id) DO UPDATE SET
+                name=excluded.name, age=excluded.age, sex=excluded.sex,
+                site=excluded.site, source_file=excluded.source_file""",
+                [(p["id"], p["name"], p["age"], p["sex"], p["site"], p["source_file"]) for p in p_patients],
+            )
+            for p in p_patients:
+                db.execute("INSERT INTO grants(patient, granted) VALUES (?, 1) ON CONFLICT (patient) DO NOTHING", (p["id"],))
+            db.execute(
+                "DELETE FROM events WHERE id IN ('A-01','B-02','B-03','C-04','C-05','D-06') OR id LIKE ? OR id LIKE ?",
+                ("P001-%", "P002-%"),
+            )
+            db.execute("DELETE FROM reviews WHERE id='R-01' AND (sources='[\"C-05\", \"D-06\"]' OR sources='[\"P001-M22\", \"P001-E26\"]')")
+            db.executemany(
+                """INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?)
+                ON CONFLICT (patient, id) DO UPDATE SET
+                hospital=excluded.hospital, date=excluded.date, title=excluded.title,
+                kind=excluded.kind, procedure=excluded.procedure, medicine=excluded.medicine,
+                excerpt=excluded.excerpt""",
+                [(e["patient"], e["id"], e["hospital"], e["date"], e["title"], e["kind"],
+                  e["procedure"], e["medicine"], e["excerpt"]) for e in p_events],
+            )
+            db.execute(
+                "INSERT INTO reviews(patient,id,note,sources) VALUES (?,?,?,?) ON CONFLICT (patient, id) DO NOTHING",
+                ("P001", "R-01",
+                 "Verify Hydrochlorothiazide 25 MG status with Community Health Programs Inc before Berkshire Medical Center Inc's next medication reconciliation.",
+                 json.dumps(["S1-M22", "S1-E26"])),
+            )
+            existing_raw = db.execute("SELECT count(*) AS n FROM fhir_resources").fetchone()["n"]
+            if existing_raw != len(p_raws):
+                db.executemany(
+                    """INSERT INTO fhir_resources(patient, id, resource_type, resource_id, provider_name, event_date, fhir)
+                    VALUES (?,?,?,?,?,?,?) ON CONFLICT (patient, id) DO NOTHING""",
+                    [(r["patient"], r["id"], r["resource_type"], r["resource_id"],
+                      r["provider_name"], r["event_date"], json.dumps(r["fhir"])) for r in p_raws],
+                )
+        else:
+            for pid, p in FALLBACK_PATIENTS.items():
+                db.execute(
+                    """INSERT INTO patients(id, name, age, sex, site, source_file) VALUES (?,?,?,?,?,?)
+                    ON CONFLICT (id) DO NOTHING""",
+                    (pid, p["name"], p["age"], p["sex"], p["site"], "synthetic"),
+                )
+                db.execute("INSERT INTO grants(patient, granted) VALUES (?, 1) ON CONFLICT (patient) DO NOTHING", (pid,))
+            for path in sorted((ROOT / "data").glob("hospital-*.json")):
+                hospital = "Hospital " + path.stem[-1].upper()
+                for item in json.loads(path.read_text(encoding="utf-8")):
+                    procedure = (item.get("operation") or item.get("encounter", {}).get("procedure")
+                                 or item.get("surgery_label") or item.get("visit", {}).get("operation_name"))
+                    db.execute("""INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?)
+                        ON CONFLICT (patient, id) DO UPDATE SET
+                        hospital=excluded.hospital, date=excluded.date, title=excluded.title,
+                        kind=excluded.kind, procedure=excluded.procedure, medicine=excluded.medicine,
+                        excerpt=excluded.excerpt""",
+                               ("P001", item["id"], hospital, item["date"], item["title"], item["kind"],
+                                procedure, item.get("medicine"), item["excerpt"]))
+            db.execute("INSERT INTO reviews(patient,id,note,sources) VALUES (?,?,?,?) ON CONFLICT (patient, id) DO NOTHING",
+                       ("P001", REVIEW.id, REVIEW.note, json.dumps(REVIEW.source_ids)))
+
+
+@asynccontextmanager
+async def lifespan(app):
+    setup()
+    yield
+
+
+app = FastAPI(title="MediBridge demo", lifespan=lifespan)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
+
+
+def _patient_record(db, patient: str) -> dict | None:
+    row = db.execute("SELECT id, name, age, sex, site FROM patients WHERE id=?", (patient,)).fetchone()
+    return dict(row) if row else None
+
+
+def check_patient(patient: str, db=None) -> dict:
+    # This is a two-patient demo allowlist and simulated grant, not production authentication.
+    if db is None:
+        with database() as conn:
+            return check_patient(patient, conn)
+    person = _patient_record(db, patient)
+    if not person:
+        raise HTTPException(403, "This patient is outside the demo.")
+    row = db.execute("SELECT granted FROM grants WHERE patient=?", (patient,)).fetchone()
+    if row is not None and not row["granted"]:
+        raise HTTPException(403, "Demo access for this patient is currently revoked.")
+    return person
+
+
+def timeline(patient: str, db=None):
+    if db is None:
+        with database() as conn:
+            return timeline(patient, conn)
+    check_patient(patient, db)
+    return [dict(r) for r in db.execute("SELECT * FROM events WHERE patient=? ORDER BY date DESC, id ASC", (patient,))]
+
+
+def issues(events):
+    for later in events:
+        if later["kind"] == "imported_history":
+            later_text = later["excerpt"].lower()
+            for prior in events:
+                if prior["kind"] == "stopped" and prior["medicine"] and prior["date"] < later["date"]:
+                    base_med = prior["medicine"].split()[0].lower()
+                    if prior["medicine"] == later["medicine"] or base_med in later_text:
+                        return [prior["id"], later["id"]]
+    return []
+
+
+def issue_detail(events, flag: list[str]) -> str | None:
+    if len(flag) < 2:
+        return None
+    by_id = {e["id"]: e for e in events}
+    prior, later = by_id.get(flag[0]), by_id.get(flag[1])
+    if not prior or not later:
+        return None
+    med = prior["medicine"] or prior["title"]
+    return f"{med} (completed {prior['date']} at {prior['hospital']}) appears on {later['hospital']}'s {later['date']} medication list."
+
+
+def reviews(patient: str, events, db=None):
+    if db is None:
+        with database() as conn:
+            return reviews(patient, events, conn)
+    valid = {event["id"] for event in events}
+    order = "seq" if db.is_postgres else "rowid"
+    rows = db.execute(f"SELECT * FROM reviews WHERE patient=? ORDER BY {order} DESC", (patient,))
+    return [dict(id=r["id"], version=r["version"], note=r["note"], source_ids=sources,
+                 closed=bool(r["closed"]), synced=bool(r["synced"]))
+            for r in rows if (sources := json.loads(r["sources"])) and set(sources) <= valid]
+
+
+def open_reviews(patient, events, db=None):
+    return [Review(r["id"], r["version"], r["note"], tuple(r["source_ids"]))
+            for r in reviews(patient, events, db) if not r["closed"]]
+
+
+class AccessGrant(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    granted: bool
+
+
+@app.get("/api/patients")
+def patients():
+    with database() as db:
+        people = [dict(r) for r in db.execute("SELECT id, name, age, sex, site FROM patients ORDER BY id")]
+        rows = {r["patient"]: bool(r["granted"]) for r in db.execute("SELECT patient, granted FROM grants")}
+    return [{**person, "granted": rows.get(person["id"], True)} for person in people]
+
+
+@app.post("/api/patients/{patient}/access")
+def set_access(patient: str, access: AccessGrant):
+    with database() as db:
+        if not _patient_record(db, patient):
+            raise HTTPException(403, "This patient is outside the demo.")
+        db.execute("INSERT INTO grants(patient, granted) VALUES (?, ?) ON CONFLICT (patient) DO UPDATE SET granted=excluded.granted",
+                   (patient, int(access.granted)))
+    return {"patient": patient, "granted": access.granted}
+
+
+@app.get("/api/patients/{patient}/timeline")
+def workspace(patient: str):
+    with database() as db:
+        person = check_patient(patient, db)
+        events = timeline(patient, db)
+        flag = issues(events)
+        return {"patient": person, "events": events, "flag": flag,
+                "flag_detail": issue_detail(events, flag), "reviews": reviews(patient, events, db)}
+
+
+@app.get("/api/patients/{patient}/fhir")
+def fhir_records(patient: str, resource_type: str | None = None, limit: int = 50):
+    check_patient(patient)
+    safe_limit = max(1, min(limit, 200))
+    with database() as db:
+        counts = {
+            r["resource_type"]: r["n"]
+            for r in db.execute(
+                "SELECT resource_type, count(*) AS n FROM fhir_resources WHERE patient=? GROUP BY resource_type ORDER BY n DESC",
+                (patient,),
+            )
+        }
+        if resource_type:
+            rows = db.execute(
+                "SELECT id, resource_type, resource_id, provider_name, event_date, fhir FROM fhir_resources WHERE patient=? AND resource_type=? ORDER BY event_date DESC LIMIT ?",
+                (patient, resource_type, safe_limit),
+            )
+        else:
+            rows = db.execute(
+                "SELECT id, resource_type, resource_id, provider_name, event_date, fhir FROM fhir_resources WHERE patient=? ORDER BY event_date DESC LIMIT ?",
+                (patient, safe_limit),
+            )
+        items = []
+        for r in rows:
+            raw_fhir = r["fhir"]
+            items.append({
+                "id": r["id"],
+                "resource_type": r["resource_type"],
+                "resource_id": r["resource_id"],
+                "provider_name": r["provider_name"],
+                "event_date": r["event_date"],
+                "fhir": json.loads(raw_fhir) if isinstance(raw_fhir, str) else raw_fhir,
+            })
+    return {"patient": patient, "total": sum(counts.values()), "counts": counts, "items": items}
+
+
+@app.get("/api/patients/{patient}/sources/{source_id}")
+def source(patient: str, source_id: str):
+    for event in timeline(patient):
+        if event["id"] == source_id:
+            return event
+    raise HTTPException(404, "Source unavailable for this patient.")
+
+
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)]
+
+
+class Note(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note: Text
+    source_ids: list[str] = Field(min_length=1, max_length=6)
+
+
+@app.post("/api/patients/{patient}/reviews", status_code=201)
+def save_review(patient: str, data: Note):
+    valid = {e["id"] for e in timeline(patient)}
+    if not set(data.source_ids) <= valid:
+        raise HTTPException(400, "Choose a source from this patient's timeline.")
+    rid = "R-" + uuid4().hex[:8].upper()
+    with database() as db:
+        db.execute("INSERT INTO reviews(patient,id,note,sources) VALUES (?,?,?,?)",
+                   (patient, rid, data.note, json.dumps(list(dict.fromkeys(data.source_ids)))))
+    return {"id": rid, "version": 1, "synced": False}
+
+
+@app.post("/api/patients/{patient}/reviews/{rid}/close")
+def close_review(patient: str, rid: str):
+    check_patient(patient)
+    with database() as db:
+        if not db.execute("UPDATE reviews SET closed=1 WHERE patient=? AND id=?", (patient, rid)).rowcount:
+            raise HTTPException(404, "Review unavailable.")
+    return {"closed": True}
+
+
+def settings():
+    return {**dotenv_values(ROOT / ".env", encoding="utf-8-sig"), **os.environ}
+
+
+@app.get("/api/config")
+def provider_status():
+    """Configuration presence only. No provider requests or credentials in responses."""
+    config = settings()
+    storage = "postgres" if database_url() else "sqlite"
+    try:
+        groq = groq_api.Settings.read(config)
+    except groq_api.GroqError as exc:
+        return {"groq_configured": False, "model": None, "hint": str(exc), "database": storage}
+    return {"groq_configured": True, "model": groq.model, "hint": None, "database": storage}
+
+
+@asynccontextmanager
+async def cloud(request: Request, patient: str):
+    if patient != "P001" or request.headers.get("X-MediBridge-Cloud") != "once":
+        raise HTTPException(403, "Confirm one cloud operation for demo patient P001.")
+    config = settings()
+    key = (config.get("HINDSIGHT_API_KEY") or "").strip()
+    bank = (config.get("HINDSIGHT_BANK_ID") or "").strip()
+    url = (config.get("HINDSIGHT_BASE_URL") or "").strip().rstrip("/")
+    if not key or key.startswith("gsk_") or not bank or url not in {
+        "https://api.hindsight.ai", "https://api.hindsight.vectorize.io"
+    }:
+        raise HTTPException(503, "Check your Hindsight settings in backend/.env.")
+    client = Hindsight(base_url=url, api_key=key, timeout=30, max_attempts=1)
+    try:
+        yield client, bank
+    except Exception as exc:
+        raise HTTPException(503, "Hindsight unavailable. Check the connection, bank and credits.") from exc
+    finally:
+        await client.aclose()
+
+
+@app.post("/api/patients/{patient}/reviews/{rid}/retain")
+async def sync_review(patient: str, rid: str, request: Request):
+    review = next((r for r in open_reviews(patient, timeline(patient)) if r.id == rid), None)
+    if not review:
+        raise HTTPException(404, "Open review unavailable.")
+    async with cloud(request, patient) as (client, bank):
+        confirmed = await retain_review(client, bank, review)
+    if not confirmed:
+        raise HTTPException(503, "Hindsight did not confirm the write. The local review is saved.")
+    with database() as db:
+        db.execute("UPDATE reviews SET synced=1 WHERE patient=? AND id=?", (patient, rid))
+    return {"synced": True}
+
+
+class Query(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    question: Text
+    mode: Literal["records", "memory", "cloud"]
+    engine: Literal["local", "groq"] = "local"
+
+
+def keywords(text):
+    return set(re.findall(r"[a-z0-9]{3,}", text.lower())) - {
+        "the", "did", "has", "was", "what", "which", "where", "when", "why", "who", "how",
+        "for", "are", "about", "and", "does", "from", "this", "any", "with", "his", "her",
+        "latest", "show", "please", "patient", "previous", "that", "can", "have",
+    }
+
+
+@app.post("/api/patients/{patient}/ask")
+async def ask(patient: str, query: Query, request: Request):
+    events = timeline(patient)
+    groq = None
+    if query.engine == "groq":
+        if patient != "P001" or request.headers.get("X-MediBridge-Groq") != "once":
+            raise HTTPException(403, "Confirm one Groq request for demo patient P001.")
+        try:
+            groq = groq_api.Settings.read(settings())
+        except groq_api.GroqError as exc:
+            raise HTTPException(503, str(exc)) from None
+    terms = keywords(query.question)
+    pending = bool(terms & {"open", "outstanding", "pending", "follow", "tasks", "task", "unresolved", "review", "reviews", "reconciliation"})
+    medication = bool(terms & {
+        "medicine", "medication", "medications", "prescribed", "prescription", "stopped", "stop", "taking",
+        "discrepancy", "discrepancies", "lisinopril", "hydrochlorothiazide", "clopidogrel", "simvastatin",
+        "metoprolol", "nitroglycerin", "naproxen", "acetaminophen", "meperidine", "fluoride",
+    })
+    history = bool(terms & {"surgery", "surgeries", "procedures", "timeline", "summarize", "visits", "hospitals", "clinical", "history"})
+    records = []
+    for event in events:
+        if history or ((medication or pending) and event["medicine"]) or (
+            not medication and not pending and terms & keywords(event["title"] + " " + event["excerpt"])
+        ):
+            records.append({"text": event["procedure"] if history else event["excerpt"], "source_ids": [event["id"]]})
+    matches = []
+    warnings = []
+    mode = query.mode
+    if query.mode != "records":
+        active = open_reviews(patient, events)
+        if query.mode == "cloud":
+            try:
+                async with cloud(request, patient) as (client, bank):
+                    hits = await recall_reviews(client, bank, query.question, active)
+                current = {r.document_id for r in open_reviews(patient, events)}
+                matches = [r for r in hits if r.document_id in current]
+            except HTTPException as exc:
+                if not groq or exc.status_code != 503:
+                    raise
+                mode = "records"
+                warnings.append("Hindsight unavailable. Used hospital records only.")
+        else:
+            matches = [r for r in active if pending or terms & keywords(r.note)]
+    engine = "local"
+    if groq:
+        try:
+            # Cap outbound review data. Only send verified matches for this patient.
+            matches = matches[:5]
+            claims = await groq_api.generate(groq, query.question, events, matches)
+            if matches:
+                # A second session may have closed a task while generation was running.
+                current = {r.document_id for r in open_reviews(patient, events)}
+                if any(r.document_id not in current for r in matches):
+                    raise groq_api.GroqError("A review changed during generation.")
+            records = claims
+            engine = "groq"
+        except groq_api.GroqError as exc:
+            current = {r.document_id for r in open_reviews(patient, events)}
+            matches = [r for r in matches if r.document_id in current]
+            warnings.append(f"{exc} Showing original evidence instead.")
+    return {"claims": records, "reviews": matches, "mode": mode, "engine": engine,
+            "model": groq.model if groq and engine == "groq" else None,
+            "notice": " ".join(warnings) or None,
+            "memory_status": "off" if mode == "records" else ("matched" if matches else "empty")}
+
+
+dist = ROOT.parent / "frontend" / "dist"
+if dist.is_dir():
+    app.mount("/", StaticFiles(directory=dist, html=True), name="frontend")

@@ -1,0 +1,18 @@
+{
+  "version": "1",
+  "bank": {
+    "retain_extraction_mode": "verbatim",
+    "retain_mission": "Preserve the full wording of each clinical handoff review, including negations, dates, facility names, medication statuses, requested follow-ups, and stated uncertainty.",
+    "enable_observations": false,
+    "reflect_mission": "Help a clinician compare the wording of handoff notes across visits. Quote only text present in the evidence and separate quotations from commentary."
+  },
+  "mental_models": [],
+  "directives": [
+    {
+      "name": "Preserve uncertainty",
+      "content": "Attribute each statement to its note. Show conflicting medication lists separately. Never infer a cause, completion of a task, current medication use, or a treatment plan.",
+      "priority": 10,
+      "is_active": true
+    }
+  ]
+}

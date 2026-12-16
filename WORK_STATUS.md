@@ -1,0 +1,40 @@
+# MediBridge AI — Live Work Status & AI Handoff Log
+
+> **Protocol for any AI or teammate picking up:**
+> Update `Last Updated` (down to the second, e.g. `YYYY-MM-DD HH:MM:SS +05:30`), `Overall Status`, and `Currently Editing` **before and after every edit**. If `Overall Status` is `IN_PROGRESS` and the timestamp stops advancing, the previous agent stopped mid-task at the file and step shown in `Currently Editing`.
+
+- **Overall Status:** `COMPLETED` (Real-data EHR presentation, Supabase Postgres, 0-credit local defaults, Hindsight templates tailored & 20/20 tests verified)
+- **Last Updated:** `2026-12-17 00:57:14 +05:30`
+- **Active Agent:** Antigravity
+- **Currently Editing:** `None` (idle — finished cleanly)
+
+---
+
+## Completed Before This Session (Codex)
+- [x] Core FastAPI backend (`backend/app.py`), Hindsight client (`backend/memory.py`), Groq structured output (`backend/groq_api.py`), standalone CLI (`backend/demo.py`), synthetic hospital JSONs (`backend/data/hospital-*.json`).
+- [x] React + TypeScript + Vite dashboard (`frontend/src/*`) and production bundle (`frontend/dist/`).
+- [x] 18 offline backend unit tests passing (`backend.test_app`, `backend.test_demo`, `backend.test_memory`).
+- [x] Launch script (`start.ps1`) and docs (`README.md`, `backend/README.md`).
+- [x] Three Hindsight bank templates created at `2026-12-17 00:09:01 +05:30` (`backend/hindsight-templates/01-review-handoff.json`, `02-exact-notes.json`, `03-visit-brief.json`).
+
+## Completed in This Session (Antigravity)
+- [x] `2026-12-17 00:15:19 +05:30` — Created `WORK_STATUS.md` live handoff tracker.
+- [x] `2026-12-17 00:15:52 +05:30` — Added `grants` table, `granted` field in `GET /api/patients`, `POST /api/patients/{patient}/access`, `403` enforcement in `check_patient()`, and `test_revoked_demo_grant_blocks_routes_and_providers` in `backend/app.py` and `backend/test_app.py`.
+- [x] `2026-12-17 00:16:27 +05:30` — Added `ApiError` status handling, `Revoke`/`Grant` buttons in the Switch patient dialog, and a `403` revoked-access recovery view in `frontend/src/api.ts`, `frontend/src/main.tsx`, and `frontend/src/style.css`.
+- [x] `2026-12-17 00:16:53 +05:30` — Added `-Reset` switch to `start.ps1`, documented `backend/hindsight-templates/` in `backend/README.md`, and updated `README.md`.
+- [x] `2026-12-17 00:22:09 +05:30` — Created Supabase project `medibridge-ai` (`vfqhavixjfotwekdbayx`, `ap-south-1`, `ACTIVE_HEALTHY`), applied `create_medibridge_schema`, and enabled RLS.
+- [x] `2026-12-17 00:23:14 +05:30` — Installed `psycopg[binary]==3.3.10` and added `DATABASE_URL` Postgres support with automatic SQLite fallback in `backend/app.py`.
+- [x] `2026-12-17 00:35:17 +05:30` — Added `_normalize_pg_url` in `backend/app.py` and verified live Supabase Postgres connectivity.
+- [x] `2026-12-17 00:46:14 +05:30` — Cleaned patient/facility names (`Willard Vandervort`, `Julio Patricio Lucio`, Title-Case facility names) in `backend/fhir_loader.py`, added `flag_detail` + single-session DB reuse + deterministic `ORDER BY date DESC, id ASC` in `backend/app.py`, updated UI copy (`Multi-facility EHR` badge, dynamic `flag_detail` banner) in `frontend/src/`, updated $50 Hindsight budget notes in `backend/README.md`, rebuilt `frontend/dist/`, passed **20/20** unit tests, and verified live Supabase-backed responses on `http://127.0.0.1:8766/`.
+- [x] `2026-12-17 00:47:28 +05:30` — Tailored all 3 manifests in `backend/hindsight-templates/` (`01-review-handoff.json`, `02-exact-notes.json`, `03-visit-brief.json`) for real multi-facility EHR medication reconciliation (`S1-M22`/`S1-E26`) and validated JSON syntax.
+- [x] `2026-12-17 00:57:14 +05:30` — Rewrote `README.md` with full system architecture diagram, layer table, API routes, Supabase Postgres + local SQLite setup, and walkthrough; verified 20/20 tests and prepared clean initial Git commit (including `WORK_STATUS.md`, excluding `backend/.env` and local planning PDFs).
+
+## Remaining Technical Work
+- None! Online Supabase Postgres (`p_data` loaded), local SQLite fallback, access grant/revocation, `-Reset` script, frontend build, and all 20 unit tests + live HTTP integration tests are complete and verified.
+
+## Remaining Team / Manual Work (Requires User / Team / Live Credits)
+- [ ] Run one live Hindsight Cloud recall check (`.\.venv\Scripts\python.exe -m backend.demo recall --live "What document did the last doctor want?"`) and test the combined UI flow (`With memory` -> `Ask Groq` -> `Find reviews with Hindsight` -> `Recall once and ask Groq`).
+- [ ] Rotate to a fresh private `GROQ_API_KEY` in `backend/.env` before live judging if needed.
+- [ ] Optionally import one of the templates in `backend/hindsight-templates/` into your Hindsight Cloud bank UI.
+- [ ] Clean up scratch files if unwanted, create the initial Git commit on `main`, push to `origin` (`https://github.com/Pasalavijay799/hack_4.0.git`), and verify `.\start.ps1` on a second laptop.
+- [ ] Team deliverables: Band AI Desktop usage, 1080p walkthrough video (2–5 min), 4 public technical articles (1,200–1,500 words, avoid the word "hackathon"), 4 Reddit posts, 4 LinkedIn posts (<800 chars), and official submission form.

@@ -1,0 +1,7 @@
+[
+  {
+    "id": "D-06", "date": "2026-05-05", "visit": {"operation_name": "Sixth surgery"},
+    "title": "Medication history", "kind": "imported_history", "medicine": "Medicine M",
+    "excerpt": "Imported medication history includes Medicine M. Current use unconfirmed."
+  }
+]

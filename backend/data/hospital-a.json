@@ -1,0 +1,7 @@
+[
+  {
+    "id": "A-01", "date": "2021-02-12", "operation": "First surgery",
+    "title": "Surgical report", "kind": "surgery",
+    "excerpt": "The first procedure was completed at Hospital A. The discharge note records a planned outpatient review."
+  }
+]
