@@ -129,6 +129,7 @@ async def generate(
     reviews: list[Review],
     history: list[dict] | None = None,
     memories: list[str] | None = None,
+    valid_record_ids: set[str] | None = None,
 ) -> dict:
     try:
         async with httpx.AsyncClient(timeout=settings.timeout, follow_redirects=False) as client:
@@ -163,7 +164,7 @@ async def generate(
     except (ValidationError, ValueError, KeyError, IndexError, TypeError, AttributeError):
         raise GroqError("Groq returned an unreadable answer.") from None
 
-    records_by_id = {r["id"] for r in records}
+    records_by_id = valid_record_ids if valid_record_ids is not None else {r["id"] for r in records}
     reviews_by_id = {r.id: r for r in reviews}
     results = []
     for claim in answer.claims:

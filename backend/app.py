@@ -505,8 +505,8 @@ def select_groq_records(
     # Include both recent status (top 10) and earlier baseline history (e.g. 2013 cardiac meds)
     chronological_anchors = [*events[:10], *events[-8:], *events]
     for bucket in (
-        recalled_events,
         [e for e in events if e["id"] in priority_ids],
+        recalled_events,
         [e for e in events if terms and (terms & keywords(f"{e['title']} {e['procedure']} {e['hospital']} {e['medicine'] or ''} {e['excerpt']}"))],
         chronological_anchors,
     ):
@@ -646,7 +646,8 @@ async def ask(patient: str, query: Query, request: Request):
             history_turns = [{"role": t.role, "text": t.text} for t in query.history]
             scoped_events = select_groq_records(events, query.question, matches, recalled_event_ids)
             generated = await groq_api.generate(
-                groq, query.question, scoped_events, matches, history_turns, recalled_facts
+                groq, query.question, scoped_events, matches, history_turns, recalled_facts,
+                valid_record_ids={e["id"] for e in events},
             )
             if matches:
                 # A second session may have closed a task while generation was running.

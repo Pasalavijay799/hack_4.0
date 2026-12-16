@@ -4,7 +4,7 @@
 > Update `Last Updated` (down to the second, e.g. `YYYY-MM-DD HH:MM:SS +05:30`), `Overall Status`, and `Currently Editing` **before and after every edit**. If `Overall Status` is `IN_PROGRESS` and the timestamp stops advancing, the previous agent stopped mid-task at the file and step shown in `Currently Editing`.
 
 - **Overall Status:** `COMPLETED` (Real-data EHR presentation, Supabase Postgres, 0-credit local defaults, Hindsight templates tailored & 20/20 tests verified)
-- **Last Updated:** `2026-12-17 02:28:05 +05:30`
+- **Last Updated:** `2026-12-17 02:37:19 +05:30`
 - **Active Agent:** Antigravity
 - **Currently Editing:** `None` (idle — finished cleanly)
 
@@ -36,6 +36,7 @@
 - [x] `2026-12-17 02:13:20 +05:30` — Enriched `backend/fhir_loader.py` with FHIR `Condition`s, `Allergies`, and `Chief Complaint`s; added `recall_memory()` (`backend/memory.py`) to recall both historical EHR events and clinician reviews + semantic facts; added one-time `backend/seed_hindsight.py` and seeded **36** longitudinal `P001` clinical events (1979–2026) into Hindsight `Medicine M` (`38` Documents, `103` Memories total); updated `needs_hindsight()`, `select_groq_records(limit=14)`, and `SYSTEM` prompt (`past history + current status`); passed **22/22** unit tests and verified live queries against `http://127.0.0.1:8766/`.
 - [x] `2026-12-17 02:19:57 +05:30` — Added automatic clinical-statement intent detection (`new_note` in `backend/groq_api.py` + `_persist_and_retain()` in `backend/app.py`) so statements like `"now patinet is saying he has fever now"` automatically save to Supabase SQL and retain in Hindsight without needing `"remember"`; updated `frontend/src/main.tsx`, rebuilt `frontend/dist/`, passed **23/23** tests, and verified live.
 - [x] `2026-12-17 02:28:05 +05:30` — Refined `SYSTEM` prompt in `backend/groq_api.py` so mixed statement+question turns (e.g., `"now he is saying that he has left chest pain is this first time or already nay chest pain in history"`) both extract `new_note` (auto-saved to SQL + Hindsight) and answer the historical question, while pure questions leave `new_note` empty; passed **23/23** tests and verified live.
+- [x] `2026-12-17 02:37:19 +05:30` — Fixed `"A linked source is unavailable."` in `backend/groq_api.py` & `backend/app.py` by prioritizing `priority_ids` (matched review `source_ids` & discrepancy flags) first in `select_groq_records()` and validating citations against `valid_record_ids` (all patient SQL `events`, not only the 14-item pruned slice); passed **23/23** tests and verified live on the metoprolol/dolo query.
 
 ## Remaining Technical Work
 - None! Online Supabase Postgres (`p_data` loaded), local SQLite fallback, access grant/revocation, `-Reset` script, frontend build, and all 20 unit tests + live HTTP integration tests are complete and verified.
