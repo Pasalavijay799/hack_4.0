@@ -1,48 +1,69 @@
-# MediBridge AI
+# MediBridge AI (Ayusmiriti)
 
-**MediBridge AI** is a multi-facility EHR clinical handoff and medication-reconciliation assistant. It consolidates longitudinal FHIR records across hospitals, highlights medication discrepancies between completed orders and later carried-forward medication lists, stores clinician follow-up reviews in PostgreSQL (Supabase) or SQLite, recalls prior open follow-ups across fresh visits using **Hindsight Cloud**, and generates citation-verified summaries via **Groq**.
+**MediBridge AI (Ayusmiriti)** is a multi-facility EHR clinical handoff and medication-reconciliation assistant. It consolidates longitudinal FHIR records across hospitals, highlights medication discrepancies between completed orders and later carried-forward medication lists, stores clinician follow-up reviews in PostgreSQL (Supabase) or SQLite, recalls prior open follow-ups and patient history across fresh visits using **Hindsight Cloud** (3 specialized memory banks + per-patient Mental Models), and generates citation-verified conversational summaries via **Groq**.
 
-> **Note:** Uses de-identified / Synthea FHIR patient data (`p_data/patient_01.json` and `p_data/patient_02.json`). Not for production clinical use.
+> **Note:** Uses de-identified / Synthea FHIR patient data (`p_data/patient_01.json` – `p_data/patient_04.json`). Not for production clinical use.
 
-![MediBridge AI architecture](docs/medibridge-architecture.png)
+![Ayusmiriti landing page](docs/ayusmiriti-landing.png)
+
+---
+
+## Dashboard & Clinical Workspace
+
+### Doctor Command Center (`Workspace`)
+Overview across all 4 patients (`P001`–`P004`), live Hindsight & Supabase status, and facility record distribution:
+
+![MediBridge Doctor Home workspace](docs/medibridge-workspace.png)
+
+### Memory Assistant & Multi-Facility Clinical Timeline
+Conversational Hindsight + Groq assistant (`Online · Supabase Postgres · Hindsight (3 banks) · Groq`) alongside the chronological EHR timeline with medication discrepancy alerts (`S1-M22` vs. `S1-E26`):
+
+![Ayusmiriti Memory Assistant](docs/ayusmiriti-assistant.png)
+
+![Ayusmiriti Clinical Timeline](docs/ayusmiriti-timeline.png)
 
 ---
 
 ## Architecture
 
-MediBridge separates **verified clinical records & reviews** (stored in PostgreSQL/SQLite) from **semantic memory retrieval** (Hindsight Cloud) and **structured claim generation** (Groq). Every claim returned by the assistant is validated against actual source IDs before reaching the UI.
+MediBridge separates **verified clinical records & reviews** (stored in PostgreSQL/SQLite) from **semantic memory retrieval** (3 Hindsight Cloud banks with per-patient `tags_match="any_strict"` isolation) and **structured claim generation** (Groq). Every claim returned by the assistant is validated against actual SQL source IDs before reaching the UI.
+
+![MediBridge AI 3-bank architecture](docs/medibridge-architecture.jpg)
 
 ```mermaid
 flowchart LR
-    UI["React + TypeScript Dashboard (Vite)"] -->|HTTP / JSON| API["FastAPI Backend (backend/app.py)"]
+    UI["Ayusmiriti React + TypeScript UI (Vite)"] -->|HTTPS / JSON| API["FastAPI Backend (backend/app.py)"]
     API -->|Normalized FHIR + Reviews + Grants| DB[("Supabase Postgres / SQLite fallback")]
-    API -->|Explicit retain & recall (X-MediBridge-Cloud: once)| HS["Hindsight Cloud (1 bank for P001)"]
-    API -->|Explicit cited summary (X-MediBridge-Groq: once)| GQ["Groq (gpt-oss-120b strict JSON)"]
-    FHIR["p_data/*.json (998 Synthea FHIR records)"] -->|backend/fhir_loader.py| DB
+    API -->|aretain & arecall (tags_match=any_strict)| HS["Hindsight Cloud (3 Banks + 4 Mental Models)"]
+    API -->|Cited structured synthesis| GQ["Groq (gpt-oss-120b strict JSON)"]
+    FHIR["p_data/*.json (1,038 Synthea FHIR records)"] -->|backend/fhir_loader.py| DB
 ```
 
 | Layer | Technology | Files | Responsibility |
 |---|---|---|---|
-| **Frontend** | React 19, TypeScript, Vite, Lucide | [frontend/src/main.tsx](frontend/src/main.tsx), [panels.tsx](frontend/src/panels.tsx), [api.ts](frontend/src/api.ts) | Patient timeline, hospital filter, discrepancy banner, source drawer, review log, new-visit reset, access grant/revoke controls, and one-time API dialog. |
-| **Backend API** | Python 3.11, FastAPI, Pydantic | [backend/app.py](backend/app.py), [fhir_loader.py](backend/fhir_loader.py) | Loads and normalizes Synthea FHIR bundles, enforces per-patient access grants (`403` before provider calls), runs discrepancy checks, and validates answers. |
-| **Database** | Supabase Postgres (`psycopg`) or SQLite | [backend/app.py](backend/app.py), `backend/workspace.sqlite3` | Stores `patients`, `events` (75 normalized clinical events), `reviews`, `grants`, and `fhir_resources` (998 raw JSONB FHIR records). |
-| **Memory** | Hindsight Cloud SDK (`hindsight-client`) | [backend/memory.py](backend/memory.py), [01-review-handoff.json](backend/hindsight-templates/01-review-handoff.json) | Retains confirmed follow-up tasks (`aretain`) and recalls matching `document_id`s by meaning (`arecall`, `max_tokens=512`) on `P001` using **1 memory bank**. |
-| **LLM** | Groq Chat Completions (Strict JSON Schema) | [backend/groq_api.py](backend/groq_api.py) | Summarizes the question, patient records, and verified open reviews with strict `source_ids` validation and automatic fallback on invalid citations. |
+| **Frontend** | React 19, TypeScript, Vite, Lucide | [frontend/src/main.tsx](frontend/src/main.tsx), [workspace/](frontend/src/workspace/), [landing/](frontend/src/landing/), [panels.tsx](frontend/src/panels.tsx), [api.ts](frontend/src/api.ts) | Ayusmiriti landing page, Doctor Home queue, Memory Assistant with per-patient `sessionStorage` chat persistence, clinical timeline tabs, discrepancy banner, source drawer, review log, and access grant/revoke controls. |
+| **Backend API** | Python 3.11, FastAPI, Pydantic | [backend/app.py](backend/app.py), [fhir_loader.py](backend/fhir_loader.py) | Loads and normalizes Synthea FHIR bundles (`P001`–`P004`), auto-onboards new SQL patients into Hindsight, enforces per-patient access grants (`403` before provider calls), runs discrepancy checks, and validates answers. |
+| **Database** | Supabase Postgres (`psycopg` / `pg8000`) or SQLite | [backend/app.py](backend/app.py), `backend/workspace.sqlite3` | Authoritative store for `patients` (4), `events` (91 normalized clinical events), `reviews` (open/closed), `grants`, and `fhir_resources` (1,038 raw JSONB FHIR records). |
+| **Memory** | Hindsight Cloud SDK (`hindsight-client`) | [backend/memory.py](backend/memory.py), [backend/seed_hindsight.py](backend/seed_hindsight.py), [hindsight-templates/](backend/hindsight-templates/) | Retains and recalls across **3 banks**: `Medicine M` (handoff tasks), `medibridge-exact-notes` (verbatim wording/dates), and `medibridge-visit-brief` (longitudinal briefs with `prefer_observations=True` and auto-refreshing Mental Models `p001-brief`–`p004-brief`). |
+| **LLM** | Groq Chat Completions (Strict JSON Schema) | [backend/groq_api.py](backend/groq_api.py) | Synthesizes natural conversational answers across past history and current status with strict `source_ids` citation checking and automatic `new_note` extraction. |
 
 ### Key Endpoints
 
 | Route | Purpose |
 |---|---|
-| `GET /api/patients` | List patients and simulated access grant status (`granted`). |
+| `GET /api/health` | Health probe returning `{"status": "ok"}`. |
+| `GET /api/patients` | List patients (`P001`–`P004`) and simulated access grant status (`granted`). |
+| `POST /api/patients` | Add a new patient + events to SQL and auto-retain across all 3 Hindsight banks + create Mental Model. |
+| `POST /api/patients/{id}/sync` | Idempotently sync one patient's records to all 3 Hindsight banks and ensure their Mental Model exists. |
 | `POST /api/patients/{id}/access` | Grant or revoke demo access for a patient (`403` blocks all patient & provider routes). |
 | `GET /api/patients/{id}/timeline` | Return patient metadata, chronological events, `flag`, `flag_detail`, and `reviews`. |
 | `GET /api/patients/{id}/sources/{source_id}` | Return a single source excerpt for the evidence drawer. |
 | `GET /api/patients/{id}/fhir` | Inspect raw FHIR resource counts and items stored in `fhir_resources`. |
-| `POST /api/patients/{id}/reviews` | Save a new clinician follow-up note linked to patient source IDs. |
+| `POST /api/patients/{id}/reviews` | Save a new clinician follow-up note linked to patient source IDs (auto-retains to Hindsight). |
 | `POST /api/patients/{id}/reviews/{rid}/close` | Close a review (kept in Review log, excluded from future answers). |
-| `POST /api/patients/{id}/reviews/{rid}/retain` | Explicitly send one open `P001` review to Hindsight Cloud (`X-MediBridge-Cloud: once`). |
-| `POST /api/patients/{id}/ask` | Answer a question in `records`, `memory` (local), or `cloud` (Hindsight) mode with `local` or `groq` engine. |
-| `GET /api/config` | Return server configuration status (`groq_configured`, `model`, `database`: `postgres` \| `sqlite`) with no secrets. |
+| `POST /api/patients/{id}/reviews/{rid}/retain` | Retry retaining an open review across configured Hindsight Cloud banks. |
+| `POST /api/patients/{id}/ask` | Answer a question in `records`, `memory`, `cloud`, or `auto` mode with `local` or `groq` engine. |
+| `GET /api/config` | Return server configuration status (`groq_configured`, `hindsight_configured`, `hindsight_banks`, `model`, `database`: `postgres` \| `sqlite`) with no secrets. |
 
 ---
 
@@ -62,7 +83,7 @@ Copy-Item backend\.env.example backend\.env
 
 Edit `backend/.env`:
 - **Database (optional online Postgres):** Leave `DATABASE_URL=` blank to use local SQLite (`backend/workspace.sqlite3`), or paste your Supabase Postgres **Session pooler** URI (`postgresql://...`) to persist `patients`, `events`, `reviews`, `grants`, and `fhir_resources` in Supabase.
-- **Hindsight Cloud (optional live recall for `P001`):** Set `HINDSIGHT_BASE_URL=https://api.hindsight.ai`, `HINDSIGHT_BANK_ID=<your-bank-id>`, and `HINDSIGHT_API_KEY=<your-key>`. Create **1 memory bank** for `P001` using the concise template [backend/hindsight-templates/01-review-handoff.json](backend/hindsight-templates/01-review-handoff.json).
+- **Hindsight Cloud (optional live recall across all patients):** Set `HINDSIGHT_BASE_URL=https://api.hindsight.ai`, `HINDSIGHT_API_KEY=<your-key>`, and configure the 3 specialized banks (`HINDSIGHT_BANK_ID=Medicine M`, `HINDSIGHT_EXACT_NOTES_BANK_ID=medibridge-exact-notes`, `HINDSIGHT_VISIT_BRIEF_BANK_ID=medibridge-visit-brief`). Bank templates live in [backend/hindsight-templates/](backend/hindsight-templates/).
 - **Groq (optional LLM summaries):** Set `GROQ_API_KEY=gsk_...`, `GROQ_MODEL=openai/gpt-oss-120b`, and `GROQ_TIMEOUT_SECONDS=30`.
 
 ### 2. Start the App (Single Command)
@@ -78,18 +99,16 @@ From the repository root in PowerShell:
 - Use `.\start.ps1 -Reset` to clear local `backend/workspace.sqlite3` and `.local-review.json` and re-seed a clean local database.
 - Interactive API docs: `http://127.0.0.1:8766/docs` · Config check: `http://127.0.0.1:8766/api/config`.
 
-![MediBridge patient workspace](docs/medibridge-workspace.png)
-
 ---
 
 ## Walkthrough & Testing
 
 ### Zero-Credit Local Walkthrough
-1. Open `http://127.0.0.1:8766/` (`P001` — **Willard Vandervort**, 51 timeline events across 4 facilities).
-2. Click the **Medication discrepancy** banner (`S1-M22` completed Hydrochlorothiazide order vs. `S1-E26` carried-forward facility medication list).
-3. Click **Add review**, save a follow-up note, then click **New visit** (clears chat while keeping saved reviews).
+1. Open `http://127.0.0.1:8766/` and click **Get Started** to enter the **Workspace** (`P001` **Willard Vandervort**, `P002` **Julio Patricio Lucio**, `P003` **Ravi Kumar**, `P004` **Anita Rao**).
+2. Click a patient to open **Memory Assistant**, or switch to **Clinical Timeline** to inspect the **Medication discrepancy** banner (`S1-M22` completed Hydrochlorothiazide order vs. `S1-E26` carried-forward facility medication list).
+3. Click **Add review** to save a follow-up note (stays inside your active chat thread), then click **New visit** when ready to start a fresh chat while preserving saved reviews.
 4. Compare **Records only** vs. **With memory** using *"What follow-ups are still open?"* or *"Which medications have discrepancies?"*.
-5. Open **Review log** to inspect or close reviews, and click the patient name to switch to `P002` (**Julio Patricio Lucio**, 24 events) or test **Revoke / Grant** access (`403` enforcement).
+5. Open **Review Log** to inspect or close reviews, or click **Patients** to switch patients and test **Revoke / Grant** access (`403` enforcement).
 
 ### Optional Live Cloud Checks (Explicit Opt-In)
 - **Local searches never spend Hindsight or Groq credits.**
@@ -137,4 +156,4 @@ Both FastAPI and the built React frontend (`frontend/dist/`) can run together on
 
 ## Project Status & Limitations
 - See [WORK_STATUS.md](WORK_STATUS.md) for current progress and handoff notes, and [backend/README.md](backend/README.md) for Hindsight bank configuration and CLI details.
-- **Limitations:** Two-patient demo allowlist with simulated grant toggles (not production ABDM/FHIR OAuth); live Hindsight Cloud and Groq actions are restricted to `P001`.
+- **Limitations:** Synthetic/de-identified multi-patient demo (`P001`–`P004`) with simulated grant toggles rather than production ABDM/FHIR OAuth.

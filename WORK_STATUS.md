@@ -3,8 +3,8 @@
 > **Protocol for any AI or teammate picking up:**
 > Update `Last Updated` (down to the second, e.g. `YYYY-MM-DD HH:MM:SS +05:30`), `Overall Status`, and `Currently Editing` **before and after every edit**. If `Overall Status` is `IN_PROGRESS` and the timestamp stops advancing, the previous agent stopped mid-task at the file and step shown in `Currently Editing`.
 
-- **Overall Status:** `COMPLETED` (Fixed 422 `"Check your input and try again."` on multi-turn follow-ups by adding `HistoryText` (`max_length=4000`) on `Turn.text`, safely capping `history` turns in frontend, and surfacing validation details; rebuilt `frontend/dist` (`index-BWHYdfP4.js`), 28/28 tests passing.)
-- **Last Updated:** `2026-12-17 20:05:46 +05:30`
+- **Overall Status:** `COMPLETED` (Updated `README.md` and `docs/` with live Ayusmiriti landing, Doctor Home, Memory Assistant, Clinical Timeline, and 3-bank architecture visuals.)
+- **Last Updated:** `2026-12-17 20:36:44 +05:30`
 - **Active Agent:** Antigravity
 - **Currently Editing:** `None`
 
@@ -47,6 +47,7 @@
 - [x] `2026-12-17 19:02:46 +05:30` — Verified PR #1 (`kiran` -> `main`, `4950a2c`: Ayusmiriti landing page, `DoctorHome`, revamped `MemoryAssistant`, `pg8000` fallback); passed **27/27** unit tests, fixed missing `type Review` import in `frontend/src/main.tsx`, ran `npm install` and rebuilt `frontend/dist/` (`index-zf317Jpa.js`), and verified live serving at `http://127.0.0.1:8766/`.
 - [x] `2026-12-17 19:28:11 +05:30` — Fixed chat reset/redirect bug in `frontend/src/main.tsx` and `frontend/src/workspace/MemoryAssistant.tsx`: removed `clearQuestion()` from `changeReview()` so saving/closing/retrying follow-up reviews keeps the active chat open, added `sessionStorage` persistence (`medibridge.patient`, `medibridge.section`, `medibridge.threads.v1`) per patient until **Clear chat** or **New visit**, preserved active section across patient switches, and removed the `patientId === 'P001'` footer gate; rebuilt `frontend/dist/` (`index-DHpG1tE_.js`), verified live serving at `http://127.0.0.1:8766/`, and passed **27/27** unit tests.
 - [x] `2026-12-17 20:05:46 +05:30` — Fixed multi-turn `422` `"Check your input and try again."` bug (`Turn.text` in `backend/app.py` previously shared `max_length=600` while Groq `Answer.summary` returned up to `4000` chars): added `HistoryText` (`max_length=4000`) for `Turn.text`, safely trimmed/capped `history` turns in `frontend/src/main.tsx`, surfaced Pydantic array validation details in `frontend/src/api.ts`, added `test_long_assistant_history_turn_is_accepted` in `backend/test_app.py`, rebuilt `frontend/dist/` (`index-BWHYdfP4.js`), and passed **28/28** unit tests.
+- [x] `2026-12-17 20:36:44 +05:30` — Updated `README.md` and `docs/` screenshots (`docs/ayusmiriti-landing.png`, `docs/medibridge-workspace.png`, `docs/ayusmiriti-assistant.png`, `docs/ayusmiriti-timeline.png`, `docs/medibridge-architecture.jpg`) from the live running Ayusmiriti / MediBridge UI and synced docs to reflect 4 patients (`P001`–`P004`), 91 events, 1,038 FHIR records, and 3 Hindsight Cloud banks + Mental Models.
 
 ## Patient intake design (Codex)
 - [x] `2026-12-17 11:27:08 +05:30` - Created the [patient data guide](output/pdf/MediBridge-Patient-Data.pdf). Verified all three pages and the embedded visit JSON. Application and cloud settings are unchanged.
