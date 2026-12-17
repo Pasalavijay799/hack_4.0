@@ -36,7 +36,14 @@ export async function api<T>(path: string, payload?: object, cloudOnce = false, 
     body: JSON.stringify(payload),
   } : {})
   const data = await res.json()
-  if (!res.ok) throw new ApiError(res.status, typeof data.detail === 'string' ? data.detail : 'Check your input and try again.')
+  if (!res.ok) {
+    const detail = typeof data.detail === 'string'
+      ? data.detail
+      : Array.isArray(data.detail) && data.detail[0]?.msg
+        ? `Check your input: ${data.detail[0].msg}`
+        : 'Check your input and try again.'
+    throw new ApiError(res.status, detail)
+  }
   return data
 }
 

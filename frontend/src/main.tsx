@@ -264,10 +264,14 @@ function App({ onBackToLanding }: { onBackToLanding: () => void }) {
     if (!selected && useAgent && chosenMode === 'memory' && config?.hindsight_configured) {
       chosenMode = 'auto'
     }
-    const history: Turn[] = thread.slice(-3).flatMap(entry => [
-      { role: 'user', text: entry.question },
-      { role: 'assistant', text: entry.answer.summary || entry.answer.claims.map(c => c.text).join(' ') || 'Reviewed records.' },
-    ])
+    const history: Turn[] = thread.slice(-3).flatMap(entry => {
+      const userText = entry.question.trim().slice(0, 600)
+      const assistantRaw = (entry.answer.summary || entry.answer.claims.map(c => c.text).join(' ') || 'Reviewed records.').trim()
+      const assistantText = (assistantRaw || 'Reviewed records.').slice(0, 1500)
+      return userText
+        ? [{ role: 'user', text: userText }, { role: 'assistant', text: assistantText }]
+        : []
+    })
     transaction(async () => {
       const result = await api<Answer>(
         endpoint + '/ask',

@@ -368,6 +368,7 @@ def open_reviews(patient, events, db=None):
 
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)]
+HistoryText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
 
 
 class AccessGrant(BaseModel):
@@ -666,7 +667,7 @@ async def sync_review(patient: str, rid: str, request: Request):
 class Turn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     role: Literal["user", "assistant"]
-    text: Text
+    text: HistoryText
 
 
 class Query(BaseModel):

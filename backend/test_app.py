@@ -453,3 +453,30 @@ class WorkspaceTests(unittest.TestCase):
         tl = self.client.get("/api/patients/P005/timeline").json()
         self.assertEqual(tl["patient"]["name"], "Meera Nair")
         self.assertEqual(tl["flag"], ["S5-M01", "S5-E01"])
+
+    def test_long_assistant_history_turn_is_accepted(self):
+        long_summary = "Clinical history summary. " * 40  # > 600 chars, within Answer.summary max_length=4000
+        self.post.return_value = httpx.Response(200, json={"choices": [{
+            "finish_reason": "stop",
+            "message": {"content": json.dumps({
+                "summary": "Follow-up answered cleanly.",
+                "claims": [{"text": "Hydrochlorothiazide order was completed.", "source_ids": ["S1-M22"]}],
+                "follow_up": "",
+                "new_note": "",
+            })},
+        }]})
+        res = self.client.post(
+            PATIENT + "/ask",
+            json={
+                "question": "What about his fever medication?",
+                "mode": "cloud",
+                "engine": "groq",
+                "history": [
+                    {"role": "user", "text": "Summarize the clinical history"},
+                    {"role": "assistant", "text": long_summary},
+                ],
+            },
+            headers=GROQ | HEADERS,
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["summary"], "Follow-up answered cleanly.")
