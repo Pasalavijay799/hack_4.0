@@ -358,6 +358,11 @@ class WorkspaceTests(unittest.TestCase):
         res = self.ask("auto", headers=GROQ | HEADERS, engine="groq", question="What is the patient condition and open review?").json()
         self.assertEqual(res["hindsight_banks"], ["Medicine M", "medibridge-exact-notes", "medibridge-visit-brief"])
         self.assertEqual(self.fake.arecall.await_count, 3)
+        for call in self.fake.arecall.await_args_list:
+            self.assertEqual(call.kwargs["tags"], ["patient:P001"])
+            self.assertEqual(call.kwargs["tags_match"], "any_strict")
+        brief_call = [c for c in self.fake.arecall.await_args_list if c.kwargs["bank_id"] == "medibridge-visit-brief"][0]
+        self.assertTrue(brief_call.kwargs.get("prefer_observations"))
 
         save = self.client.post(
             PATIENT + "/reviews",
@@ -386,6 +391,8 @@ class WorkspaceTests(unittest.TestCase):
                        question="What medications are in Ravi Kumar's history?").json()
         self.assertEqual(res["engine"], "groq")
         self.assertEqual(res["mode"], "cloud")
+        self.assertEqual(self.fake.arecall.await_args.kwargs["tags"], ["patient:P003"])
+        self.assertEqual(self.fake.arecall.await_args.kwargs["tags_match"], "any_strict")
         sent = json.dumps(self.post.await_args.kwargs["json"])
         self.assertNotIn("Willard Vandervort", sent)
         self.assertNotIn("P001 secret review note", sent)

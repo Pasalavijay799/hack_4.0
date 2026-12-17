@@ -184,12 +184,16 @@ async def recall_memory(
     excluded_names: Iterable[str] = (),
 ) -> tuple[list[Review], list[str], list[str]]:
     """Recall matching open reviews, linked historical event IDs, and semantic memory facts."""
-    result = await client.arecall(
-        bank_id=bank_id,
-        query=question,
-        types=["world", "experience"],
-        max_tokens=1024,
-    )
+    recall_kwargs: dict = {
+        "bank_id": bank_id,
+        "query": question,
+        "types": ["world", "experience"],
+        "max_tokens": 1024,
+    }
+    if patient:
+        recall_kwargs["tags"] = [f"patient:{patient}"]
+        recall_kwargs["tags_match"] = "any_strict"
+    result = await client.arecall(**recall_kwargs)
     current = {review.document_id: review for review in open_reviews}
     valid_events = set(valid_event_ids)
     excl = {n.strip().lower() for n in excluded_names if n and n.strip()}
@@ -229,12 +233,18 @@ async def recall_banks(
 
     async def _recall_one(role: str, bank_id: str):
         types = ["world", "experience", "observation"] if role == "brief" else ["world", "experience"]
-        return await client.arecall(
-            bank_id=bank_id,
-            query=question,
-            types=types,
-            max_tokens=512,
-        )
+        kwargs: dict = {
+            "bank_id": bank_id,
+            "query": question,
+            "types": types,
+            "max_tokens": 512,
+        }
+        if role == "brief":
+            kwargs["prefer_observations"] = True
+        if patient:
+            kwargs["tags"] = [f"patient:{patient}"]
+            kwargs["tags_match"] = "any_strict"
+        return await client.arecall(**kwargs)
 
     responses = await asyncio.gather(
         *(_recall_one(role, bank_id) for role, bank_id in bank_list),
