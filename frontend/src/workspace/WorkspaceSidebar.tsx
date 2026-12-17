@@ -2,15 +2,24 @@ import {
   CheckSquare,
   ClipboardList,
   FileBarChart2,
+  GitBranch,
   LayoutDashboard,
   PanelLeftClose,
   PanelLeftOpen,
+  Sparkles,
   Users,
 } from 'lucide-react'
 import { useState } from 'react'
 import type { ProviderStatus } from '../api'
 
-export type SidebarSection = 'workspace' | 'patients' | 'reviews' | 'tasks' | 'reports'
+export type SidebarSection =
+  | 'workspace'
+  | 'assistant'
+  | 'timeline'
+  | 'patients'
+  | 'reviews'
+  | 'tasks'
+  | 'reports'
 
 interface WorkspaceSidebarProps {
   active: SidebarSection
@@ -20,6 +29,8 @@ interface WorkspaceSidebarProps {
 
 const NAV_ITEMS: { id: SidebarSection; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'workspace', label: 'Workspace', icon: LayoutDashboard },
+  { id: 'assistant', label: 'Memory Assistant', icon: Sparkles },
+  { id: 'timeline', label: 'Clinical Timeline', icon: GitBranch },
   { id: 'patients', label: 'Patients', icon: Users },
   { id: 'reviews', label: 'Review Log', icon: ClipboardList },
   { id: 'tasks', label: 'Tasks', icon: CheckSquare },

@@ -1,27 +1,46 @@
 import {
+  ArrowRight,
   ArrowUp,
   ArrowUpRight,
   Brain,
+  ChevronDown,
   Cloud,
   Files,
+  Hospital,
   Info,
   LoaderCircle,
   MessageSquarePlus,
+  Mic,
+  MicOff,
+  Plus,
+  RotateCcw,
   Sparkles,
   TriangleAlert,
+  UserRound,
 } from 'lucide-react'
-import type { ReactNode, RefObject } from 'react'
-import type { Answer, ChatEntry, Mode, ProviderStatus } from '../api'
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react'
+import type { Answer, ChatEntry, Mode, Patient, ProviderStatus, RecordItem } from '../api'
 import { Wave } from '../Wave'
 
 const SUGGESTIONS = [
-  'Which medications have discrepancies?',
-  'What follow-ups are still open?',
-  'Summarize the clinical history',
+  {
+    q: 'Which medications have discrepancies?',
+    hint: 'Compare completed orders vs. carried-forward lists',
+  },
+  {
+    q: 'What follow-ups are still open?',
+    hint: 'Recall retained clinician handoff notes',
+  },
+  {
+    q: 'Summarize the clinical history',
+    hint: 'Synthesize longitudinal multi-hospital events',
+  },
 ]
 
 interface MemoryAssistantProps {
   patientId: string
+  patients: Patient[]
+  events: RecordItem[]
   firstName: string
   eventsCount: number
   hospitalsCount: number
@@ -33,18 +52,148 @@ interface MemoryAssistantProps {
   flagDetail?: string | null
   config?: ProviderStatus
   chatRef: RefObject<HTMLDivElement | null>
+  onSelectPatient: (id: string) => void
   onSwitchMode: (mode: Mode) => void
   onInputChange: (val: string) => void
   onAsk: (q: string) => void
   onClear: () => void
   onOpenHelp: () => void
   onOpenDiscrepancy: () => void
+  onNewVisit: () => void
+  onAddReview: () => void
   renderReferences: (ids: string[]) => ReactNode
   renderReviewMatches: (res: Answer) => ReactNode
 }
 
+function getFollowUpSuggestions(question: string, res: Answer, hasFlag: boolean): string[] {
+  const pool: string[] = []
+  if (res.follow_up) pool.push(res.follow_up)
+
+  if (/discrepanc|medic|hydrochloro|lisinopril|drug/i.test(question)) {
+    pool.push('What follow-ups are still open?', 'Summarize the clinical history')
+  } else if (/follow|review|open/i.test(question)) {
+    if (hasFlag) pool.push('Which medications have discrepancies?')
+    pool.push('Summarize the clinical history')
+  } else {
+    if (hasFlag) pool.push('Which medications have discrepancies?')
+    pool.push('What follow-ups are still open?', 'What active orders are recorded?')
+  }
+
+  const normalizedQ = question.trim().toLowerCase()
+  return Array.from(new Set(pool))
+    .filter(item => item.trim().toLowerCase() !== normalizedQ)
+    .slice(0, 2)
+}
+
+interface SpeechRecognitionLike {
+  lang: string
+  interimResults: boolean
+  continuous: boolean
+  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null
+  onerror: (() => void) | null
+  onend: (() => void) | null
+  start: () => void
+  stop: () => void
+}
+
+function ResponseDiagram({
+  res,
+  events,
+  flag,
+  onSelectSource,
+}: {
+  res: Answer
+  events: RecordItem[]
+  flag: string[]
+  onSelectSource: (id: string) => void
+}) {
+  const citedIds = Array.from(new Set(res.claims.flatMap(c => c.source_ids)))
+  const matchedEvents = events
+    .filter(e => citedIds.includes(e.id))
+    .sort((a, b) => a.date.localeCompare(b.date))
+  const facilities = Array.from(new Set(matchedEvents.map(e => e.hospital)))
+  const reviewCount = res.reviews.length
+
+  if (!citedIds.length && !reviewCount && !res.summary) return null
+
+  return (
+    <div className="ws-resp-diagram" aria-label="Chronological clinical flowchart">
+      <div className="ws-rd-flow">
+        <div className="ws-rd-node">
+          <span className="ws-rd-kicker">1 · Memory Layer</span>
+          <strong>
+            {res.hindsight_used ? 'Hindsight + SQL' : res.mode === 'records' ? 'Records Only' : 'Local SQL'}
+          </strong>
+          <small>{res.engine === 'groq' ? 'Groq Reasoning' : 'Direct Lookup'}</small>
+        </div>
+
+        <ArrowRight size={15} className="ws-rd-arrow" aria-hidden="true" />
+
+        <div className="ws-rd-node is-blue">
+          <span className="ws-rd-kicker">2 · Evidence Sources</span>
+          <strong>
+            {citedIds.length} Record{citedIds.length === 1 ? '' : 's'}
+            {reviewCount > 0 ? ` · ${reviewCount} Review${reviewCount === 1 ? '' : 's'}` : ''}
+          </strong>
+          <small>
+            {facilities.length ? `${facilities.length} hospital(s)` : 'Clinical context'}
+          </small>
+        </div>
+
+        <ArrowRight size={15} className="ws-rd-arrow" aria-hidden="true" />
+
+        <div className="ws-rd-node is-orange">
+          <span className="ws-rd-kicker">3 · Verified Output</span>
+          <strong>
+            {res.claims.length} Claim{res.claims.length === 1 ? '' : 's'}
+          </strong>
+          <small>Chronological flow</small>
+        </div>
+      </div>
+
+      {matchedEvents.length > 0 && (
+        <div className="ws-story-flow" aria-label="Chronological patient journey steps">
+          {matchedEvents.map((ev, idx) => {
+            const isFlagged = flag.includes(ev.id)
+            const claimForEv = res.claims.find(c => c.source_ids.includes(ev.id))
+            return (
+              <div key={ev.id} className="ws-story-step-wrap">
+                <button
+                  type="button"
+                  className={`ws-story-step${isFlagged ? ' is-flagged' : ''}`}
+                  onClick={() => onSelectSource(ev.id)}
+                  title={`Inspect source ${ev.id}`}
+                >
+                  <div className="ws-story-step-head">
+                    <span className="ws-story-num">Step {idx + 1}</span>
+                    <span className="ws-story-year">{ev.date}</span>
+                  </div>
+                  <div className="ws-story-title">{ev.title}</div>
+                  {claimForEv && <p className="ws-story-claim">{claimForEv.text}</p>}
+                  <div className="ws-story-meta">
+                    <Hospital size={11} color="#1677E8" />
+                    <span>{ev.hospital}</span>
+                    <b>{ev.id}</b>
+                  </div>
+                </button>
+                {idx < matchedEvents.length - 1 && (
+                  <div className="ws-story-connector" aria-hidden="true">
+                    <ArrowRight size={14} />
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function MemoryAssistant({
   patientId,
+  patients,
+  events,
   firstName,
   eventsCount,
   hospitalsCount,
@@ -56,185 +205,349 @@ export function MemoryAssistant({
   flagDetail,
   config,
   chatRef,
+  onSelectPatient,
   onSwitchMode,
   onInputChange,
   onAsk,
   onClear,
   onOpenHelp,
   onOpenDiscrepancy,
+  onNewVisit,
+  onAddReview,
   renderReferences,
   renderReviewMatches,
 }: MemoryAssistantProps) {
   const answer = thread[thread.length - 1]?.answer
+  const [listening, setListening] = useState(false)
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
+  const speechSupported =
+    typeof window !== 'undefined' &&
+    Boolean(
+      (window as unknown as Record<string, unknown>).SpeechRecognition ||
+        (window as unknown as Record<string, unknown>).webkitSpeechRecognition,
+    )
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.stop()
+    }
+  }, [])
+
+  function toggleVoice() {
+    if (listening) {
+      recognitionRef.current?.stop()
+      setListening(false)
+      return
+    }
+    const win = window as unknown as Record<string, new () => SpeechRecognitionLike>
+    const Ctor = win.SpeechRecognition || win.webkitSpeechRecognition
+    if (!Ctor) return
+    const rec = new Ctor()
+    rec.lang = 'en-US'
+    rec.interimResults = true
+    rec.continuous = false
+    rec.onresult = e => {
+      const text = Array.from(e.results)
+        .map(r => r[0]?.transcript ?? '')
+        .join(' ')
+        .trim()
+      if (text) onInputChange(text)
+    }
+    rec.onerror = () => setListening(false)
+    rec.onend = () => setListening(false)
+    recognitionRef.current = rec
+    setListening(true)
+    rec.start()
+  }
 
   return (
-    <section className="card assistant">
-      <div className="card-head">
-        <h2>
-          <Sparkles className="spark" />
-          Memory assistant
-        </h2>
-        {answer ? (
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={onClear}
-            aria-label="Clear question"
-            title="Clear question"
-            disabled={busy}
-          >
-            <MessageSquarePlus />
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={onOpenHelp}
-            aria-label="About the assistant"
-          >
-            <Info />
-          </button>
-        )}
-      </div>
-
-      <div className="segments" aria-label="Answer mode">
-        <button
-          type="button"
-          aria-pressed={mode === 'records'}
-          disabled={busy}
-          onClick={() => onSwitchMode('records')}
-        >
-          <Files />
-          Records only
-        </button>
-        <button
-          type="button"
-          aria-pressed={mode === 'memory'}
-          disabled={busy}
-          onClick={() => onSwitchMode('memory')}
-        >
-          <Brain />
-          With memory
-        </button>
-      </div>
-
-      {thread.length ? (
-        <div className="response scroll" ref={chatRef} aria-live="polite">
-          {thread.map(entry => {
-            const res = entry.answer
-            const q = entry.question
-            const badge =
-              res.hindsight_action === 'retained'
-                ? 'Agent · SQL + Hindsight retained'
-                : res.hindsight_used
-                  ? res.engine === 'groq'
-                    ? 'Groq Agent · Hindsight → SQL'
-                    : 'Hindsight → SQL'
-                  : res.engine === 'groq'
-                    ? res.mode === 'records'
-                      ? 'Groq Agent · Records only'
-                      : 'Groq Agent · SQL'
-                    : res.mode === 'records'
-                      ? 'Records only'
-                      : 'Local SQL'
-
-            return (
-              <div className="turn" key={entry.id}>
-                <div className="bubble">{q}</div>
-                <div className="answer-label">
-                  <Sparkles />
-                  {badge}
-                </div>
-                {res.notice && (
-                  <div role="status" className="error">
-                    {res.notice}
-                  </div>
-                )}
-                {res.summary && <p className="agent-summary">{res.summary}</p>}
-                {res.engine === 'groq' &&
-                  flag.length > 0 &&
-                  (res.claims.some(c => c.source_ids.some(sid => flag.includes(sid))) ||
-                    /medicine|medication|discrepanc/i.test(q)) && (
-                    <button
-                      type="button"
-                      className="discrepancy"
-                      onClick={onOpenDiscrepancy}
-                    >
-                      <TriangleAlert />
-                      <span>
-                        {flagDetail ||
-                          'A completed medication appears on a later list. Current use is unconfirmed.'}{' '}
-                        <strong>Compare sources</strong>
-                      </span>
-                    </button>
-                  )}
-                {res.engine === 'local' && renderReviewMatches(res)}
-                {res.claims.length ? (
-                  res.claims.map((claim, index) => (
-                    <div className="claim" key={index}>
-                      <p>{claim.text}</p>
-                      {claim.review_ids?.length ? (
-                        <small className="subtle">Review {claim.review_ids.join(', ')}</small>
-                      ) : null}
-                      {renderReferences(claim.source_ids)}
-                    </div>
-                  ))
-                ) : (
-                  !res.summary && (
-                    <p className="subtle">
-                      {res.engine === 'groq'
-                        ? 'No supported claims found in the available records.'
-                        : 'No matching record excerpts. Try asking about medications or clinical history.'}
-                    </p>
-                  )
-                )}
-                {res.engine === 'groq' && (
-                  <>
-                    {renderReviewMatches(res)}
-                    {res.follow_up && (
-                      <button
-                        type="button"
-                        className="followup-chip"
-                        disabled={busy}
-                        onClick={() => onAsk(res.follow_up!)}
-                      >
-                        <span>Next: {res.follow_up}</span>
-                        <ArrowUpRight />
-                      </button>
-                    )}
-                    <p className="subtle">
-                      Generated by {res.model}. Check the source excerpts for accuracy.
-                    </p>
-                  </>
-                )}
-              </div>
-            )
-          })}
-        </div>
-      ) : (
-        <div className="intro">
-          <Wave />
-          <h3>Ask about {firstName}&apos;s history</h3>
-          <p>
-            {eventsCount
-              ? `Explore ${eventsCount} records across ${hospitalsCount} hospitals.`
-              : 'There are no records for this patient.'}
-          </p>
-          {eventsCount > 0 && (
-            <div className="suggestions">
-              {SUGGESTIONS.map(q => (
-                <button key={q} type="button" onClick={() => onAsk(q)} disabled={busy}>
-                  {q}
-                  <ArrowUpRight />
-                </button>
+    <section className="ws-chat-shell" aria-label="Memory Assistant">
+      <div className="ws-chat-topbar">
+        <div className="ws-chat-title">
+          <Sparkles size={17} color="#1677E8" />
+          <span>Memory Assistant</span>
+          <label className="ws-chat-patient-select" title="Switch patient">
+            <UserRound size={14} color="#1677E8" />
+            <select
+              aria-label="Switch patient in Memory Assistant"
+              value={patientId}
+              disabled={busy}
+              onChange={e => onSelectPatient(e.target.value)}
+            >
+              {patients.map(p => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.id})
+                </option>
               ))}
+            </select>
+            <ChevronDown size={13} />
+          </label>
+          {flag.length > 0 && (
+            <button
+              type="button"
+              className="ws-qcard-badge is-warn"
+              onClick={onOpenDiscrepancy}
+              title="Inspect medication discrepancy"
+            >
+              <TriangleAlert size={12} />
+              Discrepancy
+            </button>
+          )}
+        </div>
+
+        <div className="ws-chat-controls">
+          <div className="ws-mode-pills" role="group" aria-label="Answer mode">
+            <button
+              type="button"
+              aria-pressed={mode === 'records'}
+              disabled={busy}
+              className={mode === 'records' ? 'is-active' : ''}
+              onClick={() => onSwitchMode('records')}
+            >
+              <Files size={14} />
+              Records only
+            </button>
+            <button
+              type="button"
+              aria-pressed={mode === 'memory'}
+              disabled={busy}
+              className={mode === 'memory' ? 'is-active' : ''}
+              onClick={() => onSwitchMode('memory')}
+            >
+              <Brain size={14} />
+              With memory
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="secondary"
+            style={{ padding: '6px 11px', fontSize: 12.5 }}
+            disabled={busy}
+            onClick={onNewVisit}
+          >
+            <RotateCcw size={14} />
+            New visit
+          </button>
+
+          <button
+            type="button"
+            className="primary"
+            style={{ padding: '6px 12px', fontSize: 12.5 }}
+            disabled={busy || !eventsCount}
+            onClick={onAddReview}
+          >
+            <Plus size={14} />
+            Add review
+          </button>
+
+          {answer ? (
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={onClear}
+              aria-label="New conversation"
+              title="New conversation"
+              disabled={busy}
+            >
+              <MessageSquarePlus />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={onOpenHelp}
+              aria-label="About the assistant"
+            >
+              <Info />
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="ws-chat-scroll" ref={chatRef} aria-live="polite">
+        <div className="ws-chat-inner">
+          {thread.length ? (
+            <div className="ws-chat-messages">
+              {thread.map((entry, turnIdx) => {
+                const res = entry.answer
+                const q = entry.question
+                const badge =
+                  res.hindsight_action === 'retained'
+                    ? 'Agent · SQL + Hindsight retained'
+                    : res.hindsight_used
+                      ? res.engine === 'groq'
+                        ? 'Groq Agent · Hindsight → SQL'
+                        : 'Hindsight → SQL'
+                      : res.engine === 'groq'
+                        ? res.mode === 'records'
+                          ? 'Groq Agent · Records only'
+                          : 'Groq Agent · SQL'
+                        : res.mode === 'records'
+                          ? 'Records only'
+                          : 'Local SQL'
+
+                return (
+                  <div
+                    className="ws-chat-turn"
+                    key={entry.id}
+                    data-latest-turn={turnIdx === thread.length - 1 ? 'true' : undefined}
+                  >
+                    <div className="ws-msg-user">
+                      <div className="ws-msg-user-bubble">{q}</div>
+                    </div>
+
+                    <div className="ws-msg-ai">
+                      <div className="ws-msg-ai-avatar" aria-hidden="true">
+                        <Brain size={15} />
+                      </div>
+                      <div className="ws-msg-ai-body">
+                        <div className="answer-label" style={{ marginTop: 0 }}>
+                          <Sparkles />
+                          {badge}
+                        </div>
+
+                        <ResponseDiagram
+                          res={res}
+                          events={events}
+                          flag={flag}
+                          onSelectSource={() => onOpenDiscrepancy()}
+                        />
+
+                        {res.notice && (
+                          <div role="status" className="error">
+                            {res.notice}
+                          </div>
+                        )}
+
+                        {res.summary && <p className="agent-summary">{res.summary}</p>}
+
+                        {res.engine === 'groq' &&
+                          flag.length > 0 &&
+                          (res.claims.some(c => c.source_ids.some(sid => flag.includes(sid))) ||
+                            /medicine|medication|discrepanc/i.test(q)) && (
+                            <button
+                              type="button"
+                              className="discrepancy"
+                              onClick={onOpenDiscrepancy}
+                            >
+                              <TriangleAlert />
+                              <span>
+                                {flagDetail ||
+                                  'A completed medication appears on a later list. Current use is unconfirmed.'}{' '}
+                                <strong>Compare sources</strong>
+                              </span>
+                            </button>
+                          )}
+
+                        {res.engine === 'local' && renderReviewMatches(res)}
+
+                        {res.claims.length ? (
+                          <details className="review-evidence">
+                            <summary>Detailed source-linked claims ({res.claims.length})</summary>
+                            {res.claims.map((claim, index) => (
+                              <div className="claim" key={index}>
+                                <p>{claim.text}</p>
+                                {claim.review_ids?.length ? (
+                                  <small className="subtle">
+                                    Review {claim.review_ids.join(', ')}
+                                  </small>
+                                ) : null}
+                                {renderReferences(claim.source_ids)}
+                              </div>
+                            ))}
+                          </details>
+                        ) : (
+                          !res.summary && (
+                            <p className="subtle">
+                              {res.engine === 'groq'
+                                ? 'No supported claims found in the available records.'
+                                : 'No matching record excerpts. Try asking about medications or clinical history.'}
+                            </p>
+                          )
+                        )}
+
+                        {res.engine === 'groq' && (
+                          <>
+                            {renderReviewMatches(res)}
+                            <p className="subtle">
+                              Generated by {res.model}. Check the source excerpts for accuracy.
+                            </p>
+                          </>
+                        )}
+
+                        {turnIdx === thread.length - 1 && eventsCount > 0 && (
+                          <div className="ws-followup-row" aria-label="Suggested follow-up questions">
+                            {getFollowUpSuggestions(q, res, flag.length > 0).map(nextQ => (
+                              <button
+                                key={nextQ}
+                                type="button"
+                                className="followup-chip"
+                                disabled={busy}
+                                onClick={() => onAsk(nextQ)}
+                              >
+                                <span>Next: {nextQ}</span>
+                                <ArrowUpRight />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+
+              {busy && (
+                <div className="ws-msg-ai">
+                  <div className="ws-msg-ai-avatar" aria-hidden="true">
+                    <LoaderCircle size={15} className="spin" />
+                  </div>
+                  <div className="ws-msg-ai-body">
+                    <span className="subtle">
+                      Retrieving longitudinal context &amp; verifying sources…
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="ws-chat-welcome">
+              <Wave />
+              <h2>Ask about {firstName}&apos;s history</h2>
+              <p>
+                {eventsCount
+                  ? `Explore ${eventsCount} records across ${hospitalsCount} hospitals.`
+                  : 'There are no records for this patient.'}
+              </p>
+
+              {eventsCount > 0 && (
+                <div className="ws-prompt-grid">
+                  {SUGGESTIONS.map(item => (
+                    <button
+                      key={item.q}
+                      type="button"
+                      className="ws-prompt-card"
+                      disabled={busy}
+                      onClick={() => onAsk(item.q)}
+                    >
+                      <div className="ws-prompt-card-top">
+                        <strong>{item.q}</strong>
+                        <ArrowUpRight size={15} color="#1677E8" />
+                      </div>
+                      <span>{item.hint}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
-      )}
+      </div>
 
-      <div className="composer">
+      <div className="ws-chat-composer-wrap">
         <form
+          className="ws-chat-composer"
           onSubmit={e => {
             e.preventDefault()
             onAsk(input)
@@ -242,27 +555,49 @@ export function MemoryAssistant({
         >
           <input
             aria-label="Question about this patient"
-            placeholder="Ask AYUSMIRITI about this patient's clinical history..."
+            placeholder={
+              listening
+                ? 'Listening… speak your clinical question'
+                : "Ask AYUSMIRITI about this patient's clinical history..."
+            }
             value={input}
             onChange={e => onInputChange(e.target.value)}
             maxLength={600}
             disabled={busy || !eventsCount}
           />
           <button
+            type="button"
+            className={`ws-chat-mic${listening ? ' is-listening' : ''}`}
+            aria-label={listening ? 'Stop voice input' : 'Start voice input'}
+            title={
+              speechSupported
+                ? listening
+                  ? 'Stop voice input'
+                  : 'Dictate question with microphone'
+                : 'Voice input requires Chrome or Edge'
+            }
+            disabled={busy || !eventsCount || !speechSupported}
+            onClick={toggleVoice}
+          >
+            {listening ? <MicOff size={17} /> : <Mic size={17} />}
+          </button>
+          <button
             type="submit"
-            className="send"
+            className="ws-chat-send"
             aria-label="Ask question"
             disabled={busy || !input.trim()}
           >
-            {busy ? <LoaderCircle className="spin" /> : <ArrowUp />}
+            {busy ? <LoaderCircle size={17} className="spin" /> : <ArrowUp size={17} />}
           </button>
         </form>
-        <small>
-          <Cloud />
-          Online · {config?.database === 'postgres' ? 'Supabase Postgres' : 'SQL'}
-          {patientId === 'P001' && config?.hindsight_configured ? ' · Hindsight' : ''}
-          {patientId === 'P001' && config?.groq_configured ? ' · Groq' : ''}
-        </small>
+        <div className="ws-chat-status">
+          <Cloud size={13} />
+          <span>
+            Online · {config?.database === 'postgres' ? 'Supabase Postgres' : 'SQL'}
+            {patientId === 'P001' && config?.hindsight_configured ? ' · Hindsight' : ''}
+            {patientId === 'P001' && config?.groq_configured ? ' · Groq' : ''}
+          </span>
+        </div>
       </div>
     </section>
   )

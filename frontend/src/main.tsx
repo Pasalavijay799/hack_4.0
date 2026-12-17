@@ -17,6 +17,7 @@ import { WorkspaceHeader } from './workspace/WorkspaceHeader'
 import { WorkspaceSidebar, type SidebarSection } from './workspace/WorkspaceSidebar'
 import { ClinicalTimeline, type ClinicalTab } from './workspace/ClinicalTimeline'
 import { MemoryAssistant } from './workspace/MemoryAssistant'
+import { DoctorHome } from './workspace/DoctorHome'
 
 function getTimeGreeting() {
   const hour = new Date().getHours()
@@ -74,7 +75,12 @@ function App({ onBackToLanding }: { onBackToLanding: () => void }) {
     api<ProviderStatus>('/config').then(setConfig).catch(() => {})
   }, [])
   useEffect(() => {
-    if (chatRef.current) chatRef.current.scrollTop = chatRef.current.scrollHeight
+    const container = chatRef.current
+    if (!container || !thread.length) return
+    const latestTurn = container.querySelector('[data-latest-turn="true"]') as HTMLElement | null
+    if (latestTurn) {
+      latestTurn.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
   }, [thread.length])
   useEffect(() => {
     let active = true
@@ -183,7 +189,7 @@ function App({ onBackToLanding }: { onBackToLanding: () => void }) {
       setClinTab('followups')
     } else if (section === 'reports') {
       setClinTab('summary')
-    } else if (section === 'workspace') {
+    } else if (section === 'timeline') {
       setClinTab('timeline')
     }
   }
@@ -296,200 +302,36 @@ function App({ onBackToLanding }: { onBackToLanding: () => void }) {
           }
         }}
       >
-        <div className="ws-greeting">
-          <h1>
-            {getTimeGreeting()}, Doctor ·{' '}
-            <span style={{ color: '#1677E8' }}>{patients.length}</span> Patients in Queue
-          </h1>
-          <p>Your patients&apos; stories, connected.</p>
-        </div>
-
-        <section className="ws-overview" aria-label="Selected patient overview">
-          <div className="ws-overview-left">
-            <div className="ws-overview-avatar">
-              {patient.name.split(' ').map(n => n[0]).join('')}
-            </div>
-            <div>
-              <div className="ws-overview-name">
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-label={'Switch patient, ' + patient.name}
-                  onClick={() => setPanel({ type: 'patients' })}
-                >
-                  {patient.name}
-                  <ChevronDown size={18} />
-                </button>
-                <span className="synthetic">
-                  <Hospital />
-                  Multi-facility EHR
-                </span>
-                {flag.length > 0 && (
-                  <button
-                    type="button"
-                    className="ws-qcard-badge is-warn"
-                    onClick={() => setPanel({ type: 'sources', sources: flag })}
-                  >
-                    <TriangleAlert size={12} />
-                    Medication discrepancy
-                  </button>
-                )}
-              </div>
-              <div className="ws-overview-meta">
-                <span>ID {patient.id}</span>
-                <span>·</span>
-                <span>
-                  {patient.age} yrs, {patient.sex}
-                </span>
-                <span>·</span>
-                <span>{patient.site}</span>
-                <span>·</span>
-                <span>{hospitals.length} facilities</span>
-                <span>·</span>
-                <span>{open} open follow-ups</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="ws-overview-actions">
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy}
-              onClick={() => {
-                clearQuestion()
-                setMode('memory')
-                setClinTab('timeline')
-                setSideSection('workspace')
-                setAscending(false)
-                setError('')
-                setNotice('New visit started. Saved reviews are still available.')
-              }}
-            >
-              <RotateCcw />
-              New visit
-            </button>
-            <button
-              type="button"
-              className="primary"
-              disabled={busy || !events.length}
-              onClick={() => addReview(flag)}
-            >
-              <Plus />
-              Add review
-            </button>
-          </div>
-        </section>
-
-        {error && !panel && (
-          <div className="error" role="alert">
-            {error}
-            <button type="button" aria-label="Dismiss" onClick={() => setError('')}>
-              <X />
-            </button>
-          </div>
-        )}
-
-        {sideSection === 'patients' ? (
-          <section className="card">
-            <div className="card-head">
-              <h2>
-                Patients Queue <span className="count">{filteredPatients.length}</span>
-              </h2>
-              <span className="subtle">Click a patient to open their workspace</span>
-            </div>
-            <div className="ws-patients-grid">
-              {filteredPatients.map(person => {
-                const isSelected = person.id === id
-                const initials = person.name.split(' ').map(n => n[0]).join('').slice(0, 2)
-                return (
-                  <div
-                    key={person.id}
-                    className={`ws-qcard${isSelected ? ' is-selected' : ''}`}
-                  >
-                    <button
-                      type="button"
-                      style={{ width: '100%', flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}
-                      onClick={() => changePatient(person.id)}
-                    >
-                      <div className="ws-qcard-top">
-                        <div className="ws-qcard-avatar">{initials}</div>
-                        <div>
-                          <div className="ws-qcard-name">{person.name}</div>
-                          <div className="ws-qcard-meta">
-                            ID {person.id} · {person.age} yrs, {person.sex}
-                          </div>
-                        </div>
-                      </div>
-                      <span className="ws-qcard-badge">{person.site}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary access-btn"
-                      style={{ alignSelf: 'flex-end', marginTop: 4 }}
-                      disabled={busy}
-                      onClick={() => toggleAccess(person.id, person.granted === false)}
-                    >
-                      {person.granted === false ? 'Grant access' : 'Revoke access'}
-                    </button>
-                  </div>
-                )
-              })}
-            </div>
-          </section>
-        ) : sideSection === 'reviews' || sideSection === 'tasks' || sideSection === 'reports' ? (
-          <div className="ws-single-panel">
-            {sideSection === 'tasks' && flag.length > 0 && (
-              <div style={{ marginBottom: 14 }}>
-                <button
-                  type="button"
-                  className="flag"
-                  style={{ width: '100%' }}
-                  onClick={() => setPanel({ type: 'sources', sources: flag })}
-                >
-                  <TriangleAlert />
-                  <span>
-                    <strong>Medication discrepancy task</strong>
-                    <small>{flag_detail || 'Review conflicting medication records.'}</small>
-                  </span>
-                  <b>Review</b>
+        {sideSection === 'workspace' ? (
+          <DoctorHome
+            greeting={getTimeGreeting()}
+            patients={patients}
+            filteredPatients={filteredPatients}
+            activeId={id}
+            search={search}
+            events={events}
+            reviews={reviews}
+            config={config}
+            onSearchChange={setSearch}
+            onSelectPatient={patientId => {
+              changePatient(patientId)
+              setSideSection('assistant')
+            }}
+          />
+        ) : sideSection === 'assistant' ? (
+          <>
+            {error && !panel && (
+              <div className="error" role="alert">
+                {error}
+                <button type="button" aria-label="Dismiss" onClick={() => setError('')}>
+                  <X />
                 </button>
               </div>
             )}
-            <ClinicalTimeline
-              patientId={id}
-              patientName={patient.name}
-              events={events}
-              visible={visible}
-              hospitals={hospitals}
-              filter={filter}
-              ascending={ascending}
-              flag={flag}
-              flagDetail={flag_detail}
-              reviews={reviews}
-              activeTab={sideSection === 'reports' ? 'summary' : 'followups'}
-              busy={busy}
-              onTabChange={tab => {
-                setClinTab(tab)
-                setSideSection('workspace')
-              }}
-              onFilterChange={setFilter}
-              onToggleSort={() => setAscending(!ascending)}
-              onShowSource={showSource}
-              onReviewDiscrepancy={() => setPanel({ type: 'sources', sources: flag })}
-              onCloseReview={review => setPanel({ type: 'close', review })}
-              onRetainReview={review => setPanel({ type: 'retain', review })}
-              onAskSummary={() => {
-                setSideSection('workspace')
-                ask('Summarize the clinical history')
-              }}
-              renderReferences={references}
-            />
-          </div>
-        ) : (
-          <div className="ws-workspace-grid">
             <MemoryAssistant
               patientId={id}
+              patients={patients}
+              events={events}
               firstName={firstName}
               eventsCount={events.length}
               hospitalsCount={hospitals.length}
@@ -501,43 +343,244 @@ function App({ onBackToLanding }: { onBackToLanding: () => void }) {
               flagDetail={flag_detail}
               config={config}
               chatRef={chatRef}
+              onSelectPatient={changePatient}
               onSwitchMode={switchMode}
               onInputChange={setInput}
               onAsk={q => ask(q)}
               onClear={clearQuestion}
               onOpenHelp={openHelp}
               onOpenDiscrepancy={() => setPanel({ type: 'sources', sources: flag })}
+              onNewVisit={() => {
+                clearQuestion()
+                setMode('memory')
+                setAscending(false)
+                setError('')
+                setNotice('New visit started. Saved reviews are still available.')
+              }}
+              onAddReview={() => addReview(flag)}
               renderReferences={references}
               renderReviewMatches={reviewMatches}
             />
+          </>
+        ) : (
+          <>
+            <section className="ws-overview" aria-label="Selected patient overview">
+              <div className="ws-overview-left">
+                <div className="ws-overview-avatar">
+                  {patient.name.split(' ').map(n => n[0]).join('')}
+                </div>
+                <div>
+                  <div className="ws-overview-name">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      aria-label={'Switch patient, ' + patient.name}
+                      onClick={() => setPanel({ type: 'patients' })}
+                    >
+                      {patient.name}
+                      <ChevronDown size={18} />
+                    </button>
+                    <span className="synthetic">
+                      <Hospital />
+                      Multi-facility EHR
+                    </span>
+                    {flag.length > 0 && (
+                      <button
+                        type="button"
+                        className="ws-qcard-badge is-warn"
+                        onClick={() => setPanel({ type: 'sources', sources: flag })}
+                      >
+                        <TriangleAlert size={12} />
+                        Medication discrepancy
+                      </button>
+                    )}
+                  </div>
+                  <div className="ws-overview-meta">
+                    <span>ID {patient.id}</span>
+                    <span>·</span>
+                    <span>
+                      {patient.age} yrs, {patient.sex}
+                    </span>
+                    <span>·</span>
+                    <span>{patient.site}</span>
+                    <span>·</span>
+                    <span>{hospitals.length} facilities</span>
+                    <span>·</span>
+                    <span>{open} open follow-ups</span>
+                  </div>
+                </div>
+              </div>
 
-            <ClinicalTimeline
-              patientId={id}
-              patientName={patient.name}
-              events={events}
-              visible={visible}
-              hospitals={hospitals}
-              filter={filter}
-              ascending={ascending}
-              flag={flag}
-              flagDetail={flag_detail}
-              reviews={reviews}
-              activeTab={clinTab}
-              busy={busy}
-              onTabChange={tab => {
-                setClinTab(tab)
-                setFilter('')
-              }}
-              onFilterChange={setFilter}
-              onToggleSort={() => setAscending(!ascending)}
-              onShowSource={showSource}
-              onReviewDiscrepancy={() => setPanel({ type: 'sources', sources: flag })}
-              onCloseReview={review => setPanel({ type: 'close', review })}
-              onRetainReview={review => setPanel({ type: 'retain', review })}
-              onAskSummary={() => ask('Summarize the clinical history')}
-              renderReferences={references}
-            />
-          </div>
+              <div className="ws-overview-actions">
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => {
+                    clearQuestion()
+                    setMode('memory')
+                    setAscending(false)
+                    setError('')
+                    setNotice('New visit started. Saved reviews are still available.')
+                  }}
+                >
+                  <RotateCcw />
+                  New visit
+                </button>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={busy || !events.length}
+                  onClick={() => addReview(flag)}
+                >
+                  <Plus />
+                  Add review
+                </button>
+              </div>
+            </section>
+
+            {error && !panel && (
+              <div className="error" role="alert">
+                {error}
+                <button type="button" aria-label="Dismiss" onClick={() => setError('')}>
+                  <X />
+                </button>
+              </div>
+            )}
+
+            {sideSection === 'timeline' ? (
+              <div className="ws-single-panel">
+                <ClinicalTimeline
+                  patientId={id}
+                  patientName={patient.name}
+                  events={events}
+                  visible={visible}
+                  hospitals={hospitals}
+                  filter={filter}
+                  ascending={ascending}
+                  flag={flag}
+                  flagDetail={flag_detail}
+                  reviews={reviews}
+                  activeTab={clinTab}
+                  busy={busy}
+                  onTabChange={tab => {
+                    setClinTab(tab)
+                    setFilter('')
+                  }}
+                  onFilterChange={setFilter}
+                  onToggleSort={() => setAscending(!ascending)}
+                  onShowSource={showSource}
+                  onReviewDiscrepancy={() => setPanel({ type: 'sources', sources: flag })}
+                  onCloseReview={review => setPanel({ type: 'close', review })}
+                  onRetainReview={review => setPanel({ type: 'retain', review })}
+                  onAskSummary={() => {
+                    setSideSection('assistant')
+                    ask('Summarize the clinical history')
+                  }}
+                  renderReferences={references}
+                />
+              </div>
+            ) : sideSection === 'patients' ? (
+              <section className="card">
+                <div className="card-head">
+                  <h2>
+                    Patients <span className="count">{filteredPatients.length}</span>
+                  </h2>
+                  <span className="subtle">Click a patient to open Memory Assistant</span>
+                </div>
+                <div className="ws-patients-grid">
+                  {filteredPatients.map(person => {
+                    const isSelected = person.id === id
+                    const initials = person.name.split(' ').map(n => n[0]).join('').slice(0, 2)
+                    return (
+                      <div
+                        key={person.id}
+                        className={`ws-qcard${isSelected ? ' is-selected' : ''}`}
+                      >
+                        <button
+                          type="button"
+                          style={{ width: '100%', flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}
+                          onClick={() => {
+                            changePatient(person.id)
+                            setSideSection('assistant')
+                          }}
+                        >
+                          <div className="ws-qcard-top">
+                            <div className="ws-qcard-avatar">{initials}</div>
+                            <div>
+                              <div className="ws-qcard-name">{person.name}</div>
+                              <div className="ws-qcard-meta">
+                                ID {person.id} · {person.age} yrs, {person.sex}
+                              </div>
+                            </div>
+                          </div>
+                          <span className="ws-qcard-badge">{person.site}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary access-btn"
+                          style={{ alignSelf: 'flex-end', marginTop: 4 }}
+                          disabled={busy}
+                          onClick={() => toggleAccess(person.id, person.granted === false)}
+                        >
+                          {person.granted === false ? 'Grant access' : 'Revoke access'}
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              </section>
+            ) : (
+              <div className="ws-single-panel">
+                {sideSection === 'tasks' && flag.length > 0 && (
+                  <div style={{ marginBottom: 14 }}>
+                    <button
+                      type="button"
+                      className="flag"
+                      style={{ width: '100%' }}
+                      onClick={() => setPanel({ type: 'sources', sources: flag })}
+                    >
+                      <TriangleAlert />
+                      <span>
+                        <strong>Medication discrepancy task</strong>
+                        <small>{flag_detail || 'Review conflicting medication records.'}</small>
+                      </span>
+                      <b>Review</b>
+                    </button>
+                  </div>
+                )}
+                <ClinicalTimeline
+                  patientId={id}
+                  patientName={patient.name}
+                  events={events}
+                  visible={visible}
+                  hospitals={hospitals}
+                  filter={filter}
+                  ascending={ascending}
+                  flag={flag}
+                  flagDetail={flag_detail}
+                  reviews={reviews}
+                  activeTab={sideSection === 'reports' ? 'summary' : 'followups'}
+                  busy={busy}
+                  onTabChange={tab => {
+                    setClinTab(tab)
+                    setSideSection('timeline')
+                  }}
+                  onFilterChange={setFilter}
+                  onToggleSort={() => setAscending(!ascending)}
+                  onShowSource={showSource}
+                  onReviewDiscrepancy={() => setPanel({ type: 'sources', sources: flag })}
+                  onCloseReview={review => setPanel({ type: 'close', review })}
+                  onRetainReview={review => setPanel({ type: 'retain', review })}
+                  onAskSummary={() => {
+                    setSideSection('assistant')
+                    ask('Summarize the clinical history')
+                  }}
+                  renderReferences={references}
+                />
+              </div>
+            )}
+          </>
         )}
       </main>
     </div>
