@@ -4,17 +4,26 @@ import json
 import os
 import re
 import sqlite3
+import ssl
 from contextlib import asynccontextmanager, closing, contextmanager
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, unquote, urlparse
 from uuid import uuid4
 
 from dotenv import dotenv_values
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
 from hindsight_client import Hindsight
-import psycopg
-from psycopg.rows import dict_row
+try:
+    import psycopg
+    from psycopg.rows import dict_row
+except ImportError:
+    psycopg = None
+    dict_row = None
+try:
+    import pg8000.dbapi as pg8000_dbapi
+except ImportError:
+    pg8000_dbapi = None
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from typing import Annotated, Literal
@@ -33,24 +42,88 @@ FALLBACK_PATIENTS = {
 }
 
 
+class _DictCursor:
+    def __init__(self, cur):
+        self._cur = cur
+
+    def __iter__(self):
+        return iter(self.fetchall())
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self._cur.close()
+
+    @property
+    def rowcount(self):
+        return self._cur.rowcount
+
+    def close(self):
+        self._cur.close()
+
+    def fetchone(self):
+        row = self._cur.fetchone()
+        if row is None or not self._cur.description:
+            return None
+        cols = [d[0] for d in self._cur.description]
+        return dict(zip(cols, row))
+
+    def fetchall(self):
+        rows = self._cur.fetchall()
+        if not self._cur.description:
+            return []
+        cols = [d[0] for d in self._cur.description]
+        return [dict(zip(cols, r)) for r in rows]
+
+
 class _DB:
-    def __init__(self, conn, is_postgres: bool):
+    def __init__(self, conn, is_postgres: bool, is_pg8000: bool = False):
         self.conn = conn
         self.is_postgres = is_postgres
+        self.is_pg8000 = is_pg8000
 
     def execute(self, sql: str, params=()):
         if self.is_postgres:
             sql = sql.replace("?", "%s")
+            if self.is_pg8000:
+                cur = self.conn.cursor()
+                cur.execute(sql, tuple(params)) if params else cur.execute(sql)
+                return _DictCursor(cur)
             return self.conn.execute(sql, params) if params else self.conn.execute(sql)
         return self.conn.execute(sql, params)
 
     def executemany(self, sql: str, seq_of_params):
         if self.is_postgres:
             sql = sql.replace("?", "%s")
-            with self.conn.cursor() as cur:
-                cur.executemany(sql, seq_of_params)
+            cur = self.conn.cursor()
+            cur.executemany(sql, seq_of_params)
+            if not self.is_pg8000:
+                cur.close()
             return cur
         return self.conn.executemany(sql, seq_of_params)
+
+
+def _pg8000_connect(url: str):
+    parsed = urlparse(url)
+    qs = parse_qs(parsed.query)
+    sslmode = (qs.get("sslmode") or [""])[0].lower()
+    if sslmode == "disable":
+        ssl_ctx = None
+    else:
+        ssl_ctx = ssl.create_default_context()
+        if sslmode not in ("verify-ca", "verify-full"):
+            ssl_ctx.check_hostname = False
+            ssl_ctx.verify_mode = ssl.CERT_NONE
+    return pg8000_dbapi.connect(
+        user=unquote(parsed.username or ""),
+        password=unquote(parsed.password or ""),
+        host=parsed.hostname or "localhost",
+        port=parsed.port or 5432,
+        database=(parsed.path or "/postgres").lstrip("/") or "postgres",
+        ssl_context=ssl_ctx,
+        timeout=10,
+    )
 
 
 def _normalize_pg_url(url: str) -> str:
@@ -82,9 +155,22 @@ def database_url() -> str:
 def database():
     url = database_url()
     if url:
-        with psycopg.connect(url, row_factory=dict_row, connect_timeout=10, prepare_threshold=None) as connection:
-            yield _DB(connection, True)
-        return
+        if psycopg is not None and dict_row is not None:
+            with psycopg.connect(url, row_factory=dict_row, connect_timeout=10, prepare_threshold=None) as connection:
+                yield _DB(connection, True)
+            return
+        if pg8000_dbapi is not None:
+            connection = _pg8000_connect(url)
+            try:
+                yield _DB(connection, True, is_pg8000=True)
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
+            finally:
+                connection.close()
+            return
+        raise RuntimeError("No PostgreSQL driver available; unset DATABASE_URL to use SQLite.")
     with closing(sqlite3.connect(DB)) as connection, connection:
         connection.row_factory = sqlite3.Row
         yield _DB(connection, False)

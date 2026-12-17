@@ -8,6 +8,8 @@
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.5",
+    "@gsap/react": "^2.1.2",
+    "gsap": "^3.15.1",
     "lucide-react": "^0.577.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
@@ -18,5 +20,8 @@
     "@vitejs/plugin-react": "^5.1.0",
     "typescript": "~5.9.3",
     "vite": "^7.3.1"
+  },
+  "overrides": {
+    "rollup": "npm:@rollup/wasm-node@4.71.1"
   }
 }
