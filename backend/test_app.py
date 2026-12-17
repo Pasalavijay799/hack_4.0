@@ -322,3 +322,38 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual(server._allowed_hosts(), ["*"])
         with patch.dict(server.os.environ, {"ALLOWED_HOSTS": ""}):
             self.assertEqual(server._allowed_hosts(), ["localhost", "127.0.0.1", "testserver"])
+
+    def test_three_bank_hindsight_recall_and_retain(self):
+        self.config.return_value = {
+            **self.config.return_value,
+            "HINDSIGHT_BANK_ID": "Medicine M",
+            "HINDSIGHT_EXACT_NOTES_BANK_ID": "medibridge-exact-notes",
+            "HINDSIGHT_VISIT_BRIEF_BANK_ID": "medibridge-visit-brief",
+        }
+        cfg = self.client.get("/api/config").json()
+        self.assertEqual(cfg["hindsight_banks"], ["Medicine M", "medibridge-exact-notes", "medibridge-visit-brief"])
+
+        self.fake.arecall = AsyncMock(return_value=SimpleNamespace(results=[
+            SimpleNamespace(document_id="R-01-v1", text="Verify Hydrochlorothiazide status."),
+        ]))
+        self.fake.aretain = AsyncMock(return_value=SimpleNamespace(success=True, items_count=1, var_async=False))
+        self.post.return_value = httpx.Response(200, json={"choices": [{
+            "finish_reason": "stop",
+            "message": {"content": json.dumps({
+                "summary": "Patient history summarized across all three banks.",
+                "claims": [{"text": "Verify Hydrochlorothiazide status.", "source_ids": ["R-01"]}],
+                "follow_up": "",
+                "new_note": "",
+            })},
+        }]})
+        res = self.ask("auto", headers=GROQ | HEADERS, engine="groq", question="What is the patient condition and open review?").json()
+        self.assertEqual(res["hindsight_banks"], ["Medicine M", "medibridge-exact-notes", "medibridge-visit-brief"])
+        self.assertEqual(self.fake.arecall.await_count, 3)
+
+        save = self.client.post(
+            PATIENT + "/reviews",
+            json={"note": "Confirm blood pressure check next visit", "source_ids": ["S1-M22"], "retain": True},
+            headers=HEADERS,
+        ).json()
+        self.assertTrue(save["synced"])
+        self.assertEqual(self.fake.aretain.await_count, 3)

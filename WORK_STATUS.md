@@ -3,8 +3,8 @@
 > **Protocol for any AI or teammate picking up:**
 > Update `Last Updated` (down to the second, e.g. `YYYY-MM-DD HH:MM:SS +05:30`), `Overall Status`, and `Currently Editing` **before and after every edit**. If `Overall Status` is `IN_PROGRESS` and the timestamp stops advancing, the previous agent stopped mid-task at the file and step shown in `Currently Editing`.
 
-- **Overall Status:** `COMPLETED` (Single-instance AWS EC2 deployment ready: `ALLOWED_HOSTS`, `/api/health`, fast startup, `deploy/ec2-setup.sh`, Nginx + systemd docs.)
-- **Last Updated:** `2026-12-17 13:11:44 +05:30`
+- **Overall Status:** `COMPLETED` (Three-bank Hindsight memory integration live across `Medicine M`, `medibridge-exact-notes`, and `medibridge-visit-brief`.)
+- **Last Updated:** `2026-12-17 16:00:00 +05:30`
 - **Active Agent:** Antigravity
 - **Currently Editing:** `None`
 
@@ -40,6 +40,7 @@
 - [x] `2026-12-17 09:44:52 +05:30` — Verified Codex only added `docs/patient-intake.md` and updated `WORK_STATUS.md`; set `temperature: 0` in `backend/groq_api.py` to prevent intermittent Groq `400 json_validate_failed` rejections under `strict: true`, passed **23/23** unit tests, and verified `"Summarize the clinical history"` live (`engine: groq`, `mode: cloud`, `notice: None`).
 - [x] `2026-12-17 13:07:28 +05:30` — Replaced header `Local mode` button and composer `Local search` toggle in `frontend/src/main.tsx` with `Online mode` and `Online · Supabase Postgres · Hindsight · Groq`, updated help dialog text, rebuilt `frontend/dist/` (`index-DeeuY-nM.js`), and verified 23/23 tests + live serving on `http://127.0.0.1:8766/`.
 - [x] `2026-12-17 13:11:44 +05:30` — Prepared single-instance AWS EC2 deployment (`backend/app.py`: env-driven `ALLOWED_HOSTS`, `GET /api/health`, fast idempotent `setup()` check; `deploy/ec2-setup.sh`: `uv` + Python 3.11 + Node 22 + Nginx port 80->8766 + `medibridge.service`; `backend/.env.example`, `README.md`, `backend/test_app.py`: 24/24 unit tests passing).
+- [x] `2026-12-17 16:00:00 +05:30` — Integrated all 3 Hindsight Cloud banks (`Medicine M`, `medibridge-exact-notes`, `medibridge-visit-brief`) into `backend/memory.py`, `backend/app.py`, `backend/groq_api.py`, `backend/seed_hindsight.py`, and `frontend/src/` (`retain_review_banks`, `recall_banks`, structured domain condition briefs + verbatim encounter notes); seeded `medibridge-exact-notes` (`34` docs) and `medibridge-visit-brief` (`5` docs) idempotently, rebuilt `frontend/dist/`, passed **25/25** unit tests, and verified live 3-bank Groq recall (`hindsight_banks: ['Medicine M', 'medibridge-exact-notes', 'medibridge-visit-brief']`).
 
 ## Patient intake design (Codex)
 - [x] `2026-12-17 11:27:08 +05:30` - Created the [patient data guide](output/pdf/MediBridge-Patient-Data.pdf). Verified all three pages and the embedded visit JSON. Application and cloud settings are unchanged.

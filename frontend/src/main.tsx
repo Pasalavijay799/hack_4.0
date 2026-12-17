@@ -328,10 +328,12 @@ function App() {
             {thread.map(entry => {
               const res = entry.answer
               const q = entry.question
+              const banksNote = res.hindsight_banks && res.hindsight_banks.length > 1
+                ? ` (${res.hindsight_banks.length} banks)` : ''
               const badge = res.hindsight_action === 'retained'
-                ? 'Agent · SQL + Hindsight retained'
+                ? `Agent · SQL + Hindsight${banksNote} retained`
                 : res.hindsight_used
-                  ? (res.engine === 'groq' ? 'Groq Agent · Hindsight → SQL' : 'Hindsight → SQL')
+                  ? (res.engine === 'groq' ? `Groq Agent · Hindsight${banksNote} → SQL` : `Hindsight${banksNote} → SQL`)
                   : res.engine === 'groq'
                     ? (res.mode === 'records' ? 'Groq Agent · Records only' : 'Groq Agent · SQL')
                     : (res.mode === 'records' ? 'Records only' : 'Local SQL')
@@ -376,7 +378,7 @@ function App() {
               <button type="submit" className="send" aria-label="Ask question" disabled={busy || !input.trim()}>
                 {busy ? <LoaderCircle className="spin"/> : <ArrowUp/>}</button>
             </form>
-            <small><Cloud/>Online · {config?.database === 'postgres' ? 'Supabase Postgres' : 'SQL'}{id === 'P001' && config?.hindsight_configured ? ' · Hindsight' : ''}{id === 'P001' && config?.groq_configured ? ' · Groq' : ''}</small>
+            <small><Cloud/>Online · {config?.database === 'postgres' ? 'Supabase Postgres' : 'SQL'}{id === 'P001' && config?.hindsight_configured ? (config.hindsight_banks && config.hindsight_banks.length > 1 ? ` · Hindsight (${config.hindsight_banks.length} banks)` : ' · Hindsight') : ''}{id === 'P001' && config?.groq_configured ? ' · Groq' : ''}</small>
           </div>
         </section>
       </div>
