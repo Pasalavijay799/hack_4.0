@@ -104,7 +104,34 @@ uv pip install --python .venv\Scripts\python.exe -r backend\requirements-dev.txt
 npm.cmd run build --prefix frontend
 ```
 
-All 20 unit tests use temporary SQLite databases and mocked HTTP/Hindsight clients (zero cloud credits required).
+All automated unit tests use temporary SQLite databases and mocked HTTP/Hindsight clients (zero cloud credits required).
+
+---
+
+## AWS EC2 Deployment (Single Instance)
+
+Both FastAPI and the built React frontend (`frontend/dist/`) can run together on a single Ubuntu EC2 instance behind Nginx (same origin, zero CORS or Mixed-Content issues):
+
+1. **Launch EC2 Instance:** Ubuntu 22.04/24.04 LTS (`t3.small` recommended for `npm run build`), Security Group allowing inbound TCP **`22`** (SSH, your IP) and **`80`** (HTTP, `0.0.0.0/0`).
+2. **Clone & Configure `backend/.env`:**
+   ```bash
+   git clone <your-repo-url> ~/medibridge && cd ~/medibridge
+   cp backend/.env.example backend/.env
+   nano backend/.env
+   ```
+   Set `HINDSIGHT_API_KEY`, `HINDSIGHT_BANK_ID`, `GROQ_API_KEY`, `DATABASE_URL` (Supabase session/transaction pooler URI), and `ALLOWED_HOSTS=*` (or your EC2 public IP / domain, comma-separated).
+3. **Run One-Shot Setup Script:**
+   ```bash
+   bash deploy/ec2-setup.sh
+   ```
+   This installs `uv`, Python 3.11, Node.js 22, Nginx, builds `frontend/dist/`, registers `medibridge.service` (`127.0.0.1:8766`), and proxies port `80 -> 8766` with `proxy_read_timeout 120s`.
+4. **Verify Live Deployment:**
+   ```bash
+   curl -s http://127.0.0.1/api/health
+   curl -s http://127.0.0.1/api/config
+   sudo journalctl -u medibridge -n 50 --no-pager
+   ```
+   Open `http://<EC2-PUBLIC-IP>/` in your browser.
 
 ---
 

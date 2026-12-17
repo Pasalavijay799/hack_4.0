@@ -311,3 +311,14 @@ class WorkspaceTests(unittest.TestCase):
         self.fake.aretain.assert_awaited_once()
         self.assertTrue(any(r["note"] == "Patient currently reports fever during visit." and r["synced"]
                             for r in self.client.get(PATIENT + "/timeline").json()["reviews"]))
+
+    def test_health_and_allowed_hosts_parsing(self):
+        health = self.client.get("/api/health")
+        self.assertEqual(health.status_code, 200)
+        self.assertEqual(health.json(), {"status": "ok"})
+        with patch.dict(server.os.environ, {"ALLOWED_HOSTS": "13.232.10.5, example.com "}):
+            self.assertEqual(server._allowed_hosts(), ["13.232.10.5", "example.com"])
+        with patch.dict(server.os.environ, {"ALLOWED_HOSTS": "*"}):
+            self.assertEqual(server._allowed_hosts(), ["*"])
+        with patch.dict(server.os.environ, {"ALLOWED_HOSTS": ""}):
+            self.assertEqual(server._allowed_hosts(), ["localhost", "127.0.0.1", "testserver"])

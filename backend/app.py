@@ -111,6 +111,14 @@ def setup():
             fhir {fhir_col} NOT NULL, PRIMARY KEY(patient, id))""")
 
         if p_patients:
+            already_seeded = (
+                db.execute("SELECT count(*) AS n FROM patients").fetchone()["n"] == len(p_patients)
+                and db.execute("SELECT count(*) AS n FROM events WHERE patient IN ('P001', 'P002')").fetchone()["n"] == len(p_events)
+                and db.execute("SELECT count(*) AS n FROM fhir_resources").fetchone()["n"] == len(p_raws)
+                and db.execute("SELECT 1 FROM events WHERE id = 'A-01' OR id LIKE 'P001-%' LIMIT 1").fetchone() is None
+            )
+            if already_seeded:
+                return
             db.executemany(
                 """INSERT INTO patients(id, name, age, sex, site, source_file) VALUES (?,?,?,?,?,?)
                 ON CONFLICT (id) DO UPDATE SET
@@ -178,8 +186,16 @@ async def lifespan(app):
     yield
 
 
+def _allowed_hosts() -> list[str]:
+    env_val = os.environ.get("ALLOWED_HOSTS")
+    if env_val is None:
+        env_val = dotenv_values(ROOT / ".env", encoding="utf-8-sig").get("ALLOWED_HOSTS") or ""
+    hosts = [h.strip() for h in env_val.split(",") if h.strip()]
+    return hosts or ["localhost", "127.0.0.1", "testserver"]
+
+
 app = FastAPI(title="MediBridge demo", lifespan=lifespan)
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts())
 
 
 def _patient_record(db, patient: str) -> dict | None:
@@ -384,6 +400,11 @@ def _hindsight_configured(config: dict) -> bool:
     return bool(key and not key.startswith("gsk_") and bank and url in {
         "https://api.hindsight.ai", "https://api.hindsight.vectorize.io"
     })
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok"}
 
 
 @app.get("/api/config")
