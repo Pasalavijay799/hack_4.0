@@ -15,6 +15,7 @@ import {
 } from './api'
 import { Wave } from './Wave'
 import { Dialog, NoteForm, SourceCards, type Panel } from './panels'
+import { AyusmiritiLandingPage } from './landing/AyusmiritiLandingPage'
 
 const suggestions = ['Which medications have discrepancies?', 'What follow-ups are still open?', 'Summarize the clinical history']
 const icons = { surgery: Stethoscope, stopped: FileText, imported_history: ClipboardList, prescribed: Pill, followup: BookOpenText }
@@ -413,4 +414,34 @@ function App() {
   </>
 }
 
-createRoot(document.getElementById('root')!).render(<App/>)
+const WORKSPACE_HASH = '#/workspace'
+
+function Root() {
+  const [inWorkspace, setInWorkspace] = useState(
+    () => window.location.hash === WORKSPACE_HASH,
+  )
+
+  useEffect(() => {
+    function syncRoute() {
+      setInWorkspace(window.location.hash === WORKSPACE_HASH)
+    }
+    window.addEventListener('hashchange', syncRoute)
+    return () => window.removeEventListener('hashchange', syncRoute)
+  }, [])
+
+  useEffect(() => {
+    document.title = inWorkspace
+      ? 'AYUSMIRITI · Patient workspace'
+      : "AYUSMIRITI · Every Patient's Story, Remembered."
+  }, [inWorkspace])
+
+  function openWorkspace() {
+    window.location.hash = WORKSPACE_HASH
+    window.scrollTo({ top: 0, behavior: 'auto' })
+    setInWorkspace(true)
+  }
+
+  return inWorkspace ? <App /> : <AyusmiritiLandingPage onGetStarted={openWorkspace} />
+}
+
+createRoot(document.getElementById('root')!).render(<Root />)
