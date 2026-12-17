@@ -19,6 +19,27 @@ import { ClinicalTimeline, type ClinicalTab } from './workspace/ClinicalTimeline
 import { MemoryAssistant } from './workspace/MemoryAssistant'
 import { DoctorHome } from './workspace/DoctorHome'
 
+const ACTIVE_PATIENT_KEY = 'medibridge.patient'
+const SIDE_SECTION_KEY = 'medibridge.section'
+const THREADS_STORAGE_KEY = 'medibridge.threads.v1'
+
+function readStored<T>(key: string, fallback: T): T {
+  try {
+    const raw = window.sessionStorage.getItem(key)
+    return raw ? (JSON.parse(raw) as T) : fallback
+  } catch {
+    return fallback
+  }
+}
+
+function writeStored(key: string, value: unknown): void {
+  try {
+    window.sessionStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // Ignore storage quota or private-browsing errors.
+  }
+}
+
 function getTimeGreeting() {
   const hour = new Date().getHours()
   if (hour < 12) return 'Good morning'
@@ -28,13 +49,13 @@ function getTimeGreeting() {
 
 function App({ onBackToLanding }: { onBackToLanding: () => void }) {
   const [patients, setPatients] = useState<Patient[]>([])
-  const [id, setId] = useState('P001')
+  const [id, setId] = useState(() => readStored(ACTIVE_PATIENT_KEY, 'P001'))
   const [data, setData] = useState<Workspace>()
   const [revoked, setRevoked] = useState(false)
   const [reload, setReload] = useState(0)
   const [error, setError] = useState('')
   const [clinTab, setClinTab] = useState<ClinicalTab>('timeline')
-  const [sideSection, setSideSection] = useState<SidebarSection>('workspace')
+  const [sideSection, setSideSection] = useState<SidebarSection>(() => readStored<SidebarSection>(SIDE_SECTION_KEY, 'workspace'))
   const [search, setSearch] = useState('')
   const [dragOver, setDragOver] = useState(false)
   const [panel, setPanel] = useState<Panel>()
@@ -42,24 +63,38 @@ function App({ onBackToLanding }: { onBackToLanding: () => void }) {
   const [ascending, setAscending] = useState(false)
   const [mode, setMode] = useState<Mode>('memory')
   const [input, setInput] = useState('')
-  const [thread, setThread] = useState<ChatEntry[]>([])
+  const [threadsByPatient, setThreadsByPatient] = useState<Record<string, ChatEntry[]>>(
+    () => readStored<Record<string, ChatEntry[]>>(THREADS_STORAGE_KEY, {}),
+  )
   const [config, setConfig] = useState<ProviderStatus>()
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const chatRef = useRef<HTMLDivElement>(null)
 
+  const thread = threadsByPatient[id] ?? []
   const latest = thread[thread.length - 1]
   const question = latest?.question ?? ''
 
+  function setPatientThread(patientId: string, updater: (prev: ChatEntry[]) => ChatEntry[]) {
+    setThreadsByPatient(prev => {
+      const current = prev[patientId] ?? []
+      const next = updater(current)
+      const updated = { ...prev }
+      if (next.length > 0) updated[patientId] = next
+      else delete updated[patientId]
+      return updated
+    })
+  }
+
   function clearQuestion() {
-    setThread([])
+    setPatientThread(id, () => [])
     setInput('')
   }
-  function changePatient(patient: string) {
+  function changePatient(patient: string, nextSection?: SidebarSection) {
+    if (nextSection) setSideSection(nextSection)
     if (patient !== id) {
-      clearQuestion()
+      setInput('')
       setClinTab('timeline')
-      setSideSection('workspace')
       setFilter('')
       setAscending(false)
       setMode('memory')
@@ -71,6 +106,16 @@ function App({ onBackToLanding }: { onBackToLanding: () => void }) {
     }
     setPanel(undefined)
   }
+  useEffect(() => {
+    writeStored(ACTIVE_PATIENT_KEY, id)
+  }, [id])
+  useEffect(() => {
+    writeStored(SIDE_SECTION_KEY, sideSection)
+  }, [sideSection])
+  useEffect(() => {
+    writeStored(THREADS_STORAGE_KEY, threadsByPatient)
+  }, [threadsByPatient])
+
   useEffect(() => {
     api<ProviderStatus>('/config').then(setConfig).catch(() => {})
   }, [])
@@ -207,7 +252,6 @@ function App({ onBackToLanding }: { onBackToLanding: () => void }) {
       const res = await api<{ synced?: boolean, notice?: string | null }>(endpoint + '/reviews' + path, payload, live)
       setData(await api<Workspace>(endpoint + '/timeline'))
       setPanel(undefined)
-      clearQuestion()
       setNotice(res.notice || msg)
     })
   }
@@ -231,7 +275,7 @@ function App({ onBackToLanding }: { onBackToLanding: () => void }) {
         chosenMode === 'cloud' || chosenMode === 'auto',
         chosenEngine === 'groq',
       )
-      setThread(prev => [...prev, { id: String(Date.now()) + '-' + prev.length, question: clean, answer: result }])
+      setPatientThread(id, prev => [...prev, { id: String(Date.now()) + '-' + prev.length, question: clean, answer: result }])
       setInput('')
       if (chosenMode === 'records') setMode('records')
       else setMode('memory')
@@ -327,10 +371,7 @@ function App({ onBackToLanding }: { onBackToLanding: () => void }) {
             reviews={reviews}
             config={config}
             onSearchChange={setSearch}
-            onSelectPatient={patientId => {
-              changePatient(patientId)
-              setSideSection('assistant')
-            }}
+            onSelectPatient={patientId => changePatient(patientId, 'assistant')}
           />
         ) : sideSection === 'assistant' ? (
           <>
@@ -357,7 +398,7 @@ function App({ onBackToLanding }: { onBackToLanding: () => void }) {
               flagDetail={flag_detail}
               config={config}
               chatRef={chatRef}
-              onSelectPatient={changePatient}
+              onSelectPatient={patientId => changePatient(patientId, 'assistant')}
               onSwitchMode={switchMode}
               onInputChange={setInput}
               onAsk={q => ask(q)}

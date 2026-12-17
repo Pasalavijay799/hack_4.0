@@ -3,8 +3,8 @@
 > **Protocol for any AI or teammate picking up:**
 > Update `Last Updated` (down to the second, e.g. `YYYY-MM-DD HH:MM:SS +05:30`), `Overall Status`, and `Currently Editing` **before and after every edit**. If `Overall Status` is `IN_PROGRESS` and the timestamp stops advancing, the previous agent stopped mid-task at the file and step shown in `Currently Editing`.
 
-- **Overall Status:** `COMPLETED` (Merged PR #1 from `kiran` with Ayusmiriti landing page & doctor home, fixed TypeScript `Review` import, rebuilt `frontend/dist`, 27/27 tests passing.)
-- **Last Updated:** `2026-12-17 19:02:46 +05:30`
+- **Overall Status:** `COMPLETED` (Fixed chat persistence across review/follow-up saves, patient switches, and browser refreshes; updated `MemoryAssistant` status bar for all patients; rebuilt `frontend/dist`, 27/27 tests passing.)
+- **Last Updated:** `2026-12-17 19:28:11 +05:30`
 - **Active Agent:** Antigravity
 - **Currently Editing:** `None`
 
@@ -45,6 +45,7 @@
 - [x] `2026-12-17 16:35:41 +05:30` — Enabled native server-side Hindsight `tags=[f"patient:{patient}"]`, `tags_match="any_strict"` on `arecall()`, plus `prefer_observations=True` on `medibridge-visit-brief` in `backend/memory.py`; backfilled `patient:P001` tags onto all `44` legacy `P001` docs across `Medicine M` (`22` docs), `medibridge-exact-notes` (`60` docs), and `medibridge-visit-brief` (`20` docs) (`0` untagged docs remaining); updated `backend/test_app.py` and passed **26/26** unit tests.
 - [x] `2026-12-17 16:55:12 +05:30` — Automated full Hindsight onboarding for any SQL patient (`backend/memory.py::ensure_patient_mental_model`, `backend/seed_hindsight.py::sync_patients_to_hindsight`, `backend/app.py`): FastAPI startup (`lifespan`) now runs non-blocking background sync across all SQL patients (`Medicine M`, `medibridge-exact-notes`, `medibridge-visit-brief` + auto `refresh_after_consolidation=True` Mental Model creation), and added `POST /api/patients` & `POST /api/patients/{patient}/sync`; passed **27/27** unit tests and verified idempotent sync against live Hindsight Cloud.
 - [x] `2026-12-17 19:02:46 +05:30` — Verified PR #1 (`kiran` -> `main`, `4950a2c`: Ayusmiriti landing page, `DoctorHome`, revamped `MemoryAssistant`, `pg8000` fallback); passed **27/27** unit tests, fixed missing `type Review` import in `frontend/src/main.tsx`, ran `npm install` and rebuilt `frontend/dist/` (`index-zf317Jpa.js`), and verified live serving at `http://127.0.0.1:8766/`.
+- [x] `2026-12-17 19:28:11 +05:30` — Fixed chat reset/redirect bug in `frontend/src/main.tsx` and `frontend/src/workspace/MemoryAssistant.tsx`: removed `clearQuestion()` from `changeReview()` so saving/closing/retrying follow-up reviews keeps the active chat open, added `sessionStorage` persistence (`medibridge.patient`, `medibridge.section`, `medibridge.threads.v1`) per patient until **Clear chat** or **New visit**, preserved active section across patient switches, and removed the `patientId === 'P001'` footer gate; rebuilt `frontend/dist/` (`index-DHpG1tE_.js`), verified live serving at `http://127.0.0.1:8766/`, and passed **27/27** unit tests.
 
 ## Patient intake design (Codex)
 - [x] `2026-12-17 11:27:08 +05:30` - Created the [patient data guide](output/pdf/MediBridge-Patient-Data.pdf). Verified all three pages and the embedded visit JSON. Application and cloud settings are unchanged.

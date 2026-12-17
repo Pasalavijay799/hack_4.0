@@ -594,8 +594,10 @@ export function MemoryAssistant({
           <Cloud size={13} />
           <span>
             Online · {config?.database === 'postgres' ? 'Supabase Postgres' : 'SQL'}
-            {patientId === 'P001' && config?.hindsight_configured ? ' · Hindsight' : ''}
-            {patientId === 'P001' && config?.groq_configured ? ' · Groq' : ''}
+            {config?.hindsight_configured
+              ? ` · Hindsight${config.hindsight_banks?.length ? ` (${config.hindsight_banks.length} banks)` : ''}`
+              : ''}
+            {config?.groq_configured ? ' · Groq' : ''}
           </span>
         </div>
       </div>
