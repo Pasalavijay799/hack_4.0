@@ -9,7 +9,7 @@ import './workspace/workspace.css'
 import {
   api, ApiError,
   type Answer, type ChatEntry, type Engine, type Mode, type Patient,
-  type ProviderStatus, type Turn, type Workspace,
+  type ProviderStatus, type Review, type Turn, type Workspace,
 } from './api'
 import { Dialog, NoteForm, SourceCards, type Panel } from './panels'
 import { AyusmiritiLandingPage } from './landing/AyusmiritiLandingPage'
