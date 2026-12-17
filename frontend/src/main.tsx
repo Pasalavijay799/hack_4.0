@@ -1,33 +1,41 @@
 import { createRoot } from 'react-dom/client'
 import { useEffect, useRef, useState } from 'react'
 import {
-  ArrowDownWideNarrow, ArrowRight, ArrowUp, ArrowUpRight, ArrowUpWideNarrow, BookOpenText,
-  Brain, Check, ChevronDown, ChevronRight, CircleHelp, ClipboardList, Cloud, FileText,
-  Files, Hospital, Info, LoaderCircle, MessageSquarePlus, Pill,
-  Plus, RotateCcw, Sparkles, Stethoscope, TriangleAlert, UserRound, X,
+  Check, ChevronDown, Cloud, FileText, Hospital, LoaderCircle, Plus, RotateCcw, Sparkles, TriangleAlert, UserRound, X,
 } from 'lucide-react'
 import '@fontsource-variable/inter'
 import './style.css'
+import './workspace/workspace.css'
 import {
-  api, ApiError, day,
+  api, ApiError,
   type Answer, type ChatEntry, type Engine, type Mode, type Patient,
-  type ProviderStatus, type RecordItem, type Review, type Turn, type Workspace,
+  type ProviderStatus, type Turn, type Workspace,
 } from './api'
-import { Wave } from './Wave'
 import { Dialog, NoteForm, SourceCards, type Panel } from './panels'
 import { AyusmiritiLandingPage } from './landing/AyusmiritiLandingPage'
+import { WorkspaceHeader } from './workspace/WorkspaceHeader'
+import { WorkspaceSidebar, type SidebarSection } from './workspace/WorkspaceSidebar'
+import { ClinicalTimeline, type ClinicalTab } from './workspace/ClinicalTimeline'
+import { MemoryAssistant } from './workspace/MemoryAssistant'
 
-const suggestions = ['Which medications have discrepancies?', 'What follow-ups are still open?', 'Summarize the clinical history']
-const icons = { surgery: Stethoscope, stopped: FileText, imported_history: ClipboardList, prescribed: Pill, followup: BookOpenText }
+function getTimeGreeting() {
+  const hour = new Date().getHours()
+  if (hour < 12) return 'Good morning'
+  if (hour < 17) return 'Good afternoon'
+  return 'Good evening'
+}
 
-function App() {
+function App({ onBackToLanding }: { onBackToLanding: () => void }) {
   const [patients, setPatients] = useState<Patient[]>([])
   const [id, setId] = useState('P001')
   const [data, setData] = useState<Workspace>()
   const [revoked, setRevoked] = useState(false)
   const [reload, setReload] = useState(0)
   const [error, setError] = useState('')
-  const [log, setLog] = useState(false)
+  const [clinTab, setClinTab] = useState<ClinicalTab>('timeline')
+  const [sideSection, setSideSection] = useState<SidebarSection>('workspace')
+  const [search, setSearch] = useState('')
+  const [dragOver, setDragOver] = useState(false)
   const [panel, setPanel] = useState<Panel>()
   const [filter, setFilter] = useState('')
   const [ascending, setAscending] = useState(false)
@@ -41,7 +49,6 @@ function App() {
 
   const latest = thread[thread.length - 1]
   const question = latest?.question ?? ''
-  const answer = latest?.answer
 
   function clearQuestion() {
     setThread([])
@@ -50,7 +57,8 @@ function App() {
   function changePatient(patient: string) {
     if (patient !== id) {
       clearQuestion()
-      setLog(false)
+      setClinTab('timeline')
+      setSideSection('workspace')
       setFilter('')
       setAscending(false)
       setMode('memory')
@@ -159,8 +167,26 @@ function App() {
   const firstName = patient.name.split(' ')[0]
   const showSource = (source: string) => setPanel({ type: 'sources', sources: [source] })
   const addReview = (sources: string[]) => setPanel({ type: 'edit', sources })
-  const showLog = (value: boolean) => { setLog(value); setFilter('') }
   const openHelp = () => setPanel({ type: 'help' })
+
+  const filteredPatients = search.trim()
+    ? patients.filter(p => {
+        const q = search.trim().toLowerCase()
+        return p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q)
+      })
+    : patients
+
+  function handleSidebarSelect(section: SidebarSection) {
+    setSideSection(section)
+    setFilter('')
+    if (section === 'reviews' || section === 'tasks') {
+      setClinTab('followups')
+    } else if (section === 'reports') {
+      setClinTab('summary')
+    } else if (section === 'workspace') {
+      setClinTab('timeline')
+    }
+  }
 
   async function transaction(fn: () => Promise<void>) {
     if (busy) return
@@ -229,159 +255,292 @@ function App() {
       <summary>Original review notes ({notes.length})</summary>{notes}
     </details> : notes
   }
-  function reviewRow(review: Review) {
-    return <article className="review-row" key={review.id}>
-      <div className="inline"><strong>{review.id}</strong>
-        <span className={'tag ' + (review.closed ? 'gray' : '')}>{review.closed ? 'Closed' : 'Open'}</span>
-        {review.synced && <span className="subtle">Sent to Hindsight</span>}
-      </div>
-      <p>{review.note}</p>{references(review.source_ids)}
-      {!review.closed && <div className="review-actions">
-        <button disabled={busy} onClick={() => setPanel({type:'close',review})}><Check/>Close review</button>
-        {id === 'P001' && !review.synced &&
-          <button disabled={busy} onClick={() => setPanel({type:'retain',review})}><Cloud/>Retry Hindsight sync</button>}
-      </div>}
-    </article>
-  }
 
-  return <>
-    <header className="top">
-      <div className="wrap nav">
-        <div className="logo"><img src="/mark.svg" alt=""/>MediBridge<span>AI</span></div>
-        <nav>
-          <button className={!log ? 'active' : ''} onClick={() => showLog(false)}><UserRound/>Patient workspace</button>
-          <button className={log ? 'active' : ''} onClick={() => showLog(true)}><ClipboardList/>Review log</button>
-        </nav>
-        <div className="nav-tools">
-          <span className="local" title="Connected to online cloud services"><i/>Online mode</span>
-          <button className="icon-btn" aria-label="How to test" onClick={openHelp}><CircleHelp/></button>
-          <div className="user" title="Vijay · Clinical workspace">VK</div>
+  return <div className="ws-shell">
+    <WorkspaceHeader
+      search={search}
+      onSearchChange={setSearch}
+      onSearchSubmit={() => {
+        if (filteredPatients.length > 0) changePatient(filteredPatients[0].id)
+      }}
+      online={!error}
+      hasDiscrepancy={flag.length > 0}
+      onOpenDiscrepancy={() => {
+        if (flag.length > 0) setPanel({ type: 'sources', sources: flag })
+        else setClinTab('medications')
+      }}
+      onOpenHelp={openHelp}
+      onBackToLanding={onBackToLanding}
+    />
+
+    <div className="ws-body">
+      <WorkspaceSidebar
+        active={sideSection}
+        onSelect={handleSidebarSelect}
+        config={config}
+      />
+
+      <main
+        className={`ws-main${dragOver ? ' is-dragover' : ''}`}
+        onDragOver={e => {
+          e.preventDefault()
+          setDragOver(true)
+        }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={e => {
+          e.preventDefault()
+          setDragOver(false)
+          const droppedId = e.dataTransfer.getData('text/plain').trim()
+          if (droppedId && patients.some(p => p.id === droppedId)) {
+            changePatient(droppedId)
+          }
+        }}
+      >
+        <div className="ws-greeting">
+          <h1>
+            {getTimeGreeting()}, Doctor ·{' '}
+            <span style={{ color: '#1677E8' }}>{patients.length}</span> Patients in Queue
+          </h1>
+          <p>Your patients&apos; stories, connected.</p>
         </div>
-      </div>
-    </header>
-    <main className="wrap">
-      <section className="patient">
-        <div className="avatar">{patient.name.split(' ').map(n => n[0]).join('')}</div>
-        <div className="details">
-          <div className="name">
-            <h1><button disabled={busy} aria-label={'Switch patient, ' + patient.name} onClick={() => setPanel({type:'patients'})}>
-              {patient.name}<ChevronDown/></button></h1>
-            <span className="synthetic"><Hospital/>Multi-facility EHR</span>
-          </div>
-          <div className="demographics"><span>ID {patient.id}</span><i/>{patient.age} yrs, {patient.sex}<i/><span><Hospital/>{patient.site}</span></div>
-        </div>
-        <div className="actions">
-          <button className="secondary" disabled={busy} onClick={() => {
-            clearQuestion(); setMode('memory'); showLog(false); setAscending(false); setError('')
-            setNotice('New visit started. Saved reviews are still available.')
-          }}><RotateCcw/>New visit</button>
-          <button className="primary" disabled={busy || !events.length} onClick={() => addReview(flag)}><Plus/>Add review</button>
-        </div>
-      </section>
-      {error && !panel && <div className="error" role="alert">{error}<button aria-label="Dismiss" onClick={() => setError('')}><X/></button></div>}
-      <div className="grid">
-        <section className="card timeline">
-          <div className="card-head">
-            <h2>{log ? 'Review log' : 'Patient timeline'} <span className="count">{log ? reviews.length : visible.length}</span></h2>
-            {log ? <span className="subtle">{open} open</span> :
-              <div className="tools">
-                <label className="hospital-filter">{filter || 'All hospitals'}<ChevronDown/>
-                  <select aria-label="Filter hospitals" value={filter} onChange={e => setFilter(e.target.value)}>
-                    <option value="">All hospitals</option>{hospitals.map(h => <option key={h}>{h}</option>)}
-                  </select>
-                </label>
-                <button className="sort" aria-label={ascending ? 'Show newest first' : 'Show oldest first'}
-                  title={ascending ? 'Show newest first' : 'Show oldest first'} onClick={() => setAscending(!ascending)}>
-                  {ascending ? <ArrowUpWideNarrow/> : <ArrowDownWideNarrow/>}</button>
-              </div>}
-          </div>
-          {log ? <div className="scroll">{reviews.length ? reviews.map(reviewRow) : <p className="empty">No saved reviews for this patient.</p>}</div> :
-            <>
-              {flag.length > 0 && !filter && <button className="flag" onClick={() => setPanel({type:'sources', sources:flag})}>
-                <TriangleAlert/><span><strong>Medication discrepancy</strong><small>{flag_detail || 'A completed medication still appears on a later facility medication list.'}</small></span>
-                <b>Review<ArrowRight/></b>
-              </button>}
-              <div className="event-list">
-                {visible.map((e: RecordItem) => {
-                  const Icon = icons[e.kind] || FileText
-                  return <button key={e.id} className="event" onClick={() => showSource(e.id)}>
-                    <time dateTime={e.date}>{day(e.date)}<small>{e.date.slice(0,4)}</small></time>
-                    <span className={'marker ' + e.kind}><Icon/></span>
-                    <span className="event-name"><strong>{e.title}</strong><small>{e.hospital}<i/>{e.id}</small></span>
-                    <ChevronRight/>
+
+        <section className="ws-overview" aria-label="Selected patient overview">
+          <div className="ws-overview-left">
+            <div className="ws-overview-avatar">
+              {patient.name.split(' ').map(n => n[0]).join('')}
+            </div>
+            <div>
+              <div className="ws-overview-name">
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-label={'Switch patient, ' + patient.name}
+                  onClick={() => setPanel({ type: 'patients' })}
+                >
+                  {patient.name}
+                  <ChevronDown size={18} />
+                </button>
+                <span className="synthetic">
+                  <Hospital />
+                  Multi-facility EHR
+                </span>
+                {flag.length > 0 && (
+                  <button
+                    type="button"
+                    className="ws-qcard-badge is-warn"
+                    onClick={() => setPanel({ type: 'sources', sources: flag })}
+                  >
+                    <TriangleAlert size={12} />
+                    Medication discrepancy
                   </button>
-                })}
-                {!visible.length && <p className="empty">No records are linked to this test patient.</p>}
+                )}
               </div>
-            </>}
-        </section>
-        <section className="card assistant">
-          <div className="card-head">
-            <h2><Sparkles className="spark"/>Memory assistant</h2>
-            {answer ? <button className="icon-btn" onClick={clearQuestion} aria-label="Clear question" title="Clear question" disabled={busy}><MessageSquarePlus/></button>
-              : <button className="icon-btn" onClick={openHelp} aria-label="About the assistant"><Info/></button>}
-          </div>
-          <div className="segments" aria-label="Answer mode">
-            <button aria-pressed={mode === 'records'} disabled={busy} onClick={() => switchMode('records')}><Files/>Records only</button>
-            <button aria-pressed={mode === 'memory'} disabled={busy} onClick={() => switchMode('memory')}><Brain/>With memory</button>
-          </div>
-          {thread.length ? <div className="response scroll" ref={chatRef} aria-live="polite">
-            {thread.map(entry => {
-              const res = entry.answer
-              const q = entry.question
-              const badge = res.hindsight_action === 'retained'
-                ? 'Agent · SQL + Hindsight retained'
-                : res.hindsight_used
-                  ? (res.engine === 'groq' ? 'Groq Agent · Hindsight → SQL' : 'Hindsight → SQL')
-                  : res.engine === 'groq'
-                    ? (res.mode === 'records' ? 'Groq Agent · Records only' : 'Groq Agent · SQL')
-                    : (res.mode === 'records' ? 'Records only' : 'Local SQL')
-              return <div className="turn" key={entry.id}>
-                <div className="bubble">{q}</div>
-                <div className="answer-label"><Sparkles/>{badge}</div>
-                {res.notice && <div role="status" className="error">{res.notice}</div>}
-                {res.summary && <p className="agent-summary">{res.summary}</p>}
-                {res.engine === 'groq' && flag.length > 0 &&
-                  (res.claims.some(c => c.source_ids.some(sid => flag.includes(sid))) || /medicine|medication|discrepanc/i.test(q)) &&
-                  <button className="discrepancy" onClick={() => setPanel({type:'sources', sources:flag})}>
-                    <TriangleAlert/><span>{flag_detail || 'A completed medication appears on a later list. Current use is unconfirmed.'} <strong>Compare sources</strong></span>
-                  </button>}
-                {res.engine === 'local' && reviewMatches(res)}
-                {res.claims.length ? res.claims.map((claim, index) => <div className="claim" key={index}>
-                  <p>{claim.text}</p>
-                  {claim.review_ids?.length ? <small className="subtle">Review {claim.review_ids.join(', ')}</small> : null}
-                  {references(claim.source_ids)}
-                </div>) : !res.summary && <p className="subtle">{res.engine === 'groq' ? 'No supported claims found in the available records.'
-                  : 'No matching record excerpts. Try asking about medications or clinical history.'}</p>}
-                {res.engine === 'groq' && <>
-                  {reviewMatches(res)}
-                  {res.follow_up && <button className="followup-chip" disabled={busy} onClick={() => ask(res.follow_up!)}>
-                    <span>Next: {res.follow_up}</span><ArrowUpRight/>
-                  </button>}
-                  <p className="subtle">Generated by {res.model}. Check the source excerpts for accuracy.</p>
-                </>}
+              <div className="ws-overview-meta">
+                <span>ID {patient.id}</span>
+                <span>·</span>
+                <span>
+                  {patient.age} yrs, {patient.sex}
+                </span>
+                <span>·</span>
+                <span>{patient.site}</span>
+                <span>·</span>
+                <span>{hospitals.length} facilities</span>
+                <span>·</span>
+                <span>{open} open follow-ups</span>
               </div>
-            })}
-          </div> : <div className="intro">
-            <Wave/>
-            <h3>Ask about {firstName}’s history</h3>
-            <p>{events.length ? 'Explore ' + events.length + ' records across ' + hospitals.length + ' hospitals.' : 'There are no records for this patient.'}</p>
-            {events.length > 0 && <div className="suggestions">
-              {suggestions.map(q => <button key={q} onClick={() => ask(q)} disabled={busy}>{q}<ArrowUpRight/></button>)}
-            </div>}
-          </div>}
-          <div className="composer">
-            <form onSubmit={e => {e.preventDefault(); ask(input)}}>
-              <input aria-label="Question about this patient" placeholder={id === 'P001' && config?.groq_configured ? 'Ask MediBridge Agent or report a symptom/update…' : 'Ask about this patient…'} value={input}
-                onChange={e => setInput(e.target.value)} maxLength={600} disabled={busy || !events.length}/>
-              <button type="submit" className="send" aria-label="Ask question" disabled={busy || !input.trim()}>
-                {busy ? <LoaderCircle className="spin"/> : <ArrowUp/>}</button>
-            </form>
-            <small><Cloud/>Online · {config?.database === 'postgres' ? 'Supabase Postgres' : 'SQL'}{id === 'P001' && config?.hindsight_configured ? ' · Hindsight' : ''}{id === 'P001' && config?.groq_configured ? ' · Groq' : ''}</small>
+            </div>
+          </div>
+
+          <div className="ws-overview-actions">
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => {
+                clearQuestion()
+                setMode('memory')
+                setClinTab('timeline')
+                setSideSection('workspace')
+                setAscending(false)
+                setError('')
+                setNotice('New visit started. Saved reviews are still available.')
+              }}
+            >
+              <RotateCcw />
+              New visit
+            </button>
+            <button
+              type="button"
+              className="primary"
+              disabled={busy || !events.length}
+              onClick={() => addReview(flag)}
+            >
+              <Plus />
+              Add review
+            </button>
           </div>
         </section>
-      </div>
-    </main>
+
+        {error && !panel && (
+          <div className="error" role="alert">
+            {error}
+            <button type="button" aria-label="Dismiss" onClick={() => setError('')}>
+              <X />
+            </button>
+          </div>
+        )}
+
+        {sideSection === 'patients' ? (
+          <section className="card">
+            <div className="card-head">
+              <h2>
+                Patients Queue <span className="count">{filteredPatients.length}</span>
+              </h2>
+              <span className="subtle">Click a patient to open their workspace</span>
+            </div>
+            <div className="ws-patients-grid">
+              {filteredPatients.map(person => {
+                const isSelected = person.id === id
+                const initials = person.name.split(' ').map(n => n[0]).join('').slice(0, 2)
+                return (
+                  <div
+                    key={person.id}
+                    className={`ws-qcard${isSelected ? ' is-selected' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      style={{ width: '100%', flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}
+                      onClick={() => changePatient(person.id)}
+                    >
+                      <div className="ws-qcard-top">
+                        <div className="ws-qcard-avatar">{initials}</div>
+                        <div>
+                          <div className="ws-qcard-name">{person.name}</div>
+                          <div className="ws-qcard-meta">
+                            ID {person.id} · {person.age} yrs, {person.sex}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="ws-qcard-badge">{person.site}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary access-btn"
+                      style={{ alignSelf: 'flex-end', marginTop: 4 }}
+                      disabled={busy}
+                      onClick={() => toggleAccess(person.id, person.granted === false)}
+                    >
+                      {person.granted === false ? 'Grant access' : 'Revoke access'}
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          </section>
+        ) : sideSection === 'reviews' || sideSection === 'tasks' || sideSection === 'reports' ? (
+          <div className="ws-single-panel">
+            {sideSection === 'tasks' && flag.length > 0 && (
+              <div style={{ marginBottom: 14 }}>
+                <button
+                  type="button"
+                  className="flag"
+                  style={{ width: '100%' }}
+                  onClick={() => setPanel({ type: 'sources', sources: flag })}
+                >
+                  <TriangleAlert />
+                  <span>
+                    <strong>Medication discrepancy task</strong>
+                    <small>{flag_detail || 'Review conflicting medication records.'}</small>
+                  </span>
+                  <b>Review</b>
+                </button>
+              </div>
+            )}
+            <ClinicalTimeline
+              patientId={id}
+              patientName={patient.name}
+              events={events}
+              visible={visible}
+              hospitals={hospitals}
+              filter={filter}
+              ascending={ascending}
+              flag={flag}
+              flagDetail={flag_detail}
+              reviews={reviews}
+              activeTab={sideSection === 'reports' ? 'summary' : 'followups'}
+              busy={busy}
+              onTabChange={tab => {
+                setClinTab(tab)
+                setSideSection('workspace')
+              }}
+              onFilterChange={setFilter}
+              onToggleSort={() => setAscending(!ascending)}
+              onShowSource={showSource}
+              onReviewDiscrepancy={() => setPanel({ type: 'sources', sources: flag })}
+              onCloseReview={review => setPanel({ type: 'close', review })}
+              onRetainReview={review => setPanel({ type: 'retain', review })}
+              onAskSummary={() => {
+                setSideSection('workspace')
+                ask('Summarize the clinical history')
+              }}
+              renderReferences={references}
+            />
+          </div>
+        ) : (
+          <div className="ws-workspace-grid">
+            <MemoryAssistant
+              patientId={id}
+              firstName={firstName}
+              eventsCount={events.length}
+              hospitalsCount={hospitals.length}
+              mode={mode}
+              busy={busy}
+              input={input}
+              thread={thread}
+              flag={flag}
+              flagDetail={flag_detail}
+              config={config}
+              chatRef={chatRef}
+              onSwitchMode={switchMode}
+              onInputChange={setInput}
+              onAsk={q => ask(q)}
+              onClear={clearQuestion}
+              onOpenHelp={openHelp}
+              onOpenDiscrepancy={() => setPanel({ type: 'sources', sources: flag })}
+              renderReferences={references}
+              renderReviewMatches={reviewMatches}
+            />
+
+            <ClinicalTimeline
+              patientId={id}
+              patientName={patient.name}
+              events={events}
+              visible={visible}
+              hospitals={hospitals}
+              filter={filter}
+              ascending={ascending}
+              flag={flag}
+              flagDetail={flag_detail}
+              reviews={reviews}
+              activeTab={clinTab}
+              busy={busy}
+              onTabChange={tab => {
+                setClinTab(tab)
+                setFilter('')
+              }}
+              onFilterChange={setFilter}
+              onToggleSort={() => setAscending(!ascending)}
+              onShowSource={showSource}
+              onReviewDiscrepancy={() => setPanel({ type: 'sources', sources: flag })}
+              onCloseReview={review => setPanel({ type: 'close', review })}
+              onRetainReview={review => setPanel({ type: 'retain', review })}
+              onAskSummary={() => ask('Summarize the clinical history')}
+              renderReferences={references}
+            />
+          </div>
+        )}
+      </main>
+    </div>
     {notice && <div className="toast" role="status"><Check/>{notice}</div>}
     {panel && panel.type !== 'patients' && <Dialog panel={panel} busy={busy} error={error} dismiss={() => { setPanel(undefined); setError('') }}>
       {panel.type === 'sources' && <>
@@ -411,7 +570,7 @@ function App() {
       </>}
     </Dialog>}
     {patientsModal}
-  </>
+  </div>
 }
 
 const WORKSPACE_HASH = '#/workspace'
@@ -441,7 +600,17 @@ function Root() {
     setInWorkspace(true)
   }
 
-  return inWorkspace ? <App /> : <AyusmiritiLandingPage onGetStarted={openWorkspace} />
+  function openLanding() {
+    window.location.hash = ''
+    window.scrollTo({ top: 0, behavior: 'auto' })
+    setInWorkspace(false)
+  }
+
+  return inWorkspace ? (
+    <App onBackToLanding={openLanding} />
+  ) : (
+    <AyusmiritiLandingPage onGetStarted={openWorkspace} />
+  )
 }
 
 createRoot(document.getElementById('root')!).render(<Root />)

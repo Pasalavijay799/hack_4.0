@@ -1,0 +1,808 @@
+.ws-shell {
+  --ws-navy: #123b75;
+  --ws-blue: #1677e8;
+  --ws-bright: #168bfa;
+  --ws-light: #eaf4ff;
+  --ws-orange: #ff7600;
+  --ws-bg: #f7faff;
+  --ws-white: #ffffff;
+  --ws-text: #172b4d;
+  --ws-muted: #64748b;
+  --ws-edge: #dce6f5;
+
+  min-height: 100vh;
+  background: var(--ws-bg);
+  color: var(--ws-text);
+  display: flex;
+  flex-direction: column;
+}
+
+/* Top Navigation Bar */
+.ws-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  height: 62px;
+  background: var(--ws-white);
+  border-bottom: 1px solid var(--ws-edge);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  gap: 16px;
+}
+
+.ws-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex: 1;
+  min-width: 0;
+}
+
+.ws-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--ws-navy);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.ws-search {
+  position: relative;
+  flex: 1;
+  max-width: 380px;
+}
+
+.ws-search svg {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 15px;
+  height: 15px;
+  color: var(--ws-muted);
+  pointer-events: none;
+}
+
+.ws-search input {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px 0 36px;
+  border-radius: 10px;
+  border: 1px solid var(--ws-edge);
+  background: var(--ws-bg);
+  font-size: 13.5px;
+  color: var(--ws-text);
+}
+
+.ws-search input:focus {
+  outline: none;
+  border-color: var(--ws-blue);
+  background: var(--ws-white);
+  box-shadow: 0 0 0 3px rgba(22, 119, 232, 0.12);
+}
+
+.ws-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.ws-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--ws-edge);
+  background: var(--ws-white);
+  color: var(--ws-text);
+}
+
+.ws-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #16b58a;
+  box-shadow: 0 0 0 3px #e2f9ef;
+}
+
+.ws-status-dot.is-off {
+  background: #dc2626;
+  box-shadow: 0 0 0 3px #fee2e2;
+}
+
+.ws-profile-wrap {
+  position: relative;
+}
+
+.ws-profile-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px 4px 4px;
+  border-radius: 999px;
+  border: 1px solid var(--ws-edge);
+  background: var(--ws-white);
+}
+
+.ws-profile-btn:hover {
+  background: var(--ws-light);
+}
+
+.ws-profile-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #e9e7ff;
+  color: #5e50b3;
+  font-size: 12px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+
+.ws-profile-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.15;
+  text-align: left;
+}
+
+.ws-profile-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ws-navy);
+}
+
+.ws-profile-dept {
+  font-size: 10.5px;
+  color: var(--ws-muted);
+}
+
+.ws-profile-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  width: 210px;
+  background: var(--ws-white);
+  border: 1px solid var(--ws-edge);
+  border-radius: 12px;
+  padding: 6px;
+  box-shadow: 0 14px 32px rgba(18, 59, 117, 0.14);
+  z-index: 60;
+}
+
+.ws-profile-menu button {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 9px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--ws-text);
+}
+
+.ws-profile-menu button:hover {
+  background: var(--ws-light);
+  color: var(--ws-blue);
+}
+
+/* Body Shell: Sidebar + Main */
+.ws-body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  min-height: calc(100vh - 62px);
+}
+
+/* Left Collapsible Sidebar */
+.ws-sidebar {
+  width: 216px;
+  background: var(--ws-white);
+  border-right: 1px solid var(--ws-edge);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 14px 10px;
+  transition: width 0.2s ease;
+}
+
+.ws-sidebar.is-collapsed {
+  width: 68px;
+  align-items: center;
+}
+
+.ws-side-top {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+
+.ws-collapse-btn {
+  width: 100%;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border-radius: 8px;
+  color: var(--ws-muted);
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.ws-sidebar.is-collapsed .ws-collapse-btn {
+  justify-content: center;
+  padding: 7px;
+}
+
+.ws-collapse-btn:hover {
+  background: var(--ws-bg);
+  color: var(--ws-navy);
+}
+
+.ws-side-item {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 580;
+  color: var(--ws-muted);
+}
+
+.ws-sidebar.is-collapsed .ws-side-item {
+  justify-content: center;
+  padding: 10px;
+}
+
+.ws-side-item:hover {
+  background: var(--ws-bg);
+  color: var(--ws-navy);
+}
+
+.ws-side-item.is-active {
+  background: var(--ws-light);
+  color: var(--ws-blue);
+  font-weight: 680;
+}
+
+.ws-side-health {
+  width: 100%;
+  background: var(--ws-bg);
+  border: 1px solid var(--ws-edge);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.ws-sidebar.is-collapsed .ws-side-health {
+  padding: 10px 6px;
+  align-items: center;
+}
+
+.ws-health-title {
+  font-size: 10.5px;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ws-muted);
+}
+
+.ws-health-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--ws-text);
+  gap: 6px;
+}
+
+.ws-health-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #16b58a;
+  flex-shrink: 0;
+}
+
+.ws-health-dot.is-local {
+  background: #94a3b8;
+}
+
+/* Patient Queue Panel */
+.ws-queue {
+  background: #fcfdff;
+  border-right: 1px solid var(--ws-edge);
+  padding: 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ws-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ws-queue-head h2 {
+  font-size: 14px;
+  font-weight: 750;
+  color: var(--ws-navy);
+  margin: 0;
+}
+
+.ws-queue-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  background: #eef4fc;
+  padding: 3px;
+  border-radius: 10px;
+}
+
+.ws-queue-tabs button {
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 620;
+  color: var(--ws-muted);
+}
+
+.ws-queue-tabs button.is-active {
+  background: var(--ws-white);
+  color: var(--ws-navy);
+  box-shadow: 0 2px 6px rgba(18, 59, 117, 0.08);
+}
+
+.ws-queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.ws-qcard {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  text-align: left;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--ws-white);
+  border: 1px solid var(--ws-edge);
+  cursor: pointer;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+.ws-qcard:hover {
+  border-color: #aacaf8;
+  transform: translateY(-1px);
+}
+
+.ws-qcard.is-selected {
+  border-color: var(--ws-blue);
+  background: #f4f9ff;
+  box-shadow: 0 6px 18px rgba(22, 119, 232, 0.12);
+}
+
+.ws-qcard-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ws-qcard-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #e1ebff;
+  color: var(--ws-blue);
+  font-size: 12px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.ws-qcard-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ws-navy);
+}
+
+.ws-qcard-meta {
+  font-size: 11.5px;
+  color: var(--ws-muted);
+}
+
+.ws-qcard-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 650;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--ws-light);
+  color: var(--ws-blue);
+  align-self: flex-start;
+}
+
+.ws-qcard-badge.is-warn {
+  background: #fff4e8;
+  color: #c25500;
+}
+
+.ws-qcard-badge.is-revoked {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+/* Main Clinical Workspace */
+.ws-main {
+  padding: 18px 22px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.ws-main.is-dragover {
+  outline: 2px dashed var(--ws-blue);
+  outline-offset: -8px;
+  background: rgba(234, 244, 255, 0.55);
+}
+
+.ws-greeting {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ws-greeting h1 {
+  font-size: 20px;
+  font-weight: 760;
+  color: var(--ws-navy);
+  letter-spacing: -0.02em;
+}
+
+.ws-greeting p {
+  font-size: 13px;
+  color: var(--ws-muted);
+  margin: 0;
+}
+
+/* Patient Overview */
+.ws-overview {
+  background: var(--ws-white);
+  border: 1px solid var(--ws-edge);
+  border-radius: 16px;
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  box-shadow: 0 4px 16px rgba(18, 59, 117, 0.04);
+}
+
+.ws-overview-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.ws-overview-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #e1ebff;
+  color: var(--ws-blue);
+  border: 1px solid #ccdefd;
+  font-size: 17px;
+  font-weight: 720;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.ws-overview-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ws-overview-name button {
+  font-size: 19px;
+  font-weight: 750;
+  color: var(--ws-navy);
+  gap: 6px;
+}
+
+.ws-overview-name button:hover {
+  color: var(--ws-blue);
+}
+
+.ws-overview-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ws-muted);
+  margin-top: 2px;
+}
+
+.ws-overview-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Clinical Summary KPI Cards */
+.ws-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ws-kpi-card {
+  background: var(--ws-white);
+  border: 1px solid var(--ws-edge);
+  border-radius: 13px;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  transition: border-color 0.16s ease, transform 0.16s ease;
+}
+
+.ws-kpi-card:hover {
+  border-color: var(--ws-blue);
+  transform: translateY(-1px);
+}
+
+.ws-kpi-card.is-warn {
+  border-color: #ffd5ad;
+  background: #fffaf4;
+}
+
+.ws-kpi-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ws-muted);
+}
+
+.ws-kpi-val {
+  font-size: 20px;
+  font-weight: 780;
+  color: var(--ws-navy);
+  line-height: 1.2;
+}
+
+.ws-kpi-card.is-warn .ws-kpi-val {
+  color: #c25500;
+}
+
+.ws-kpi-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--ws-light);
+  color: var(--ws-blue);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.ws-kpi-card.is-warn .ws-kpi-icon {
+  background: #ffe7cf;
+  color: var(--ws-orange);
+}
+
+/* Clinical Navigation Tabs + Split Grid */
+.ws-clin-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--ws-edge);
+  padding-bottom: 8px;
+}
+
+.ws-clin-tab {
+  padding: 7px 13px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 620;
+  color: var(--ws-muted);
+  background: transparent;
+}
+
+.ws-clin-tab:hover {
+  background: var(--ws-light);
+  color: var(--ws-navy);
+}
+
+.ws-clin-tab.is-active {
+  background: var(--ws-blue);
+  color: var(--ws-white);
+}
+
+.ws-workspace-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.ws-patients-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+}
+
+.ws-single-panel {
+  max-width: 960px;
+}
+
+/* Hierarchical Hospital Tree Timeline */
+.ws-facility-group {
+  border: 1px solid var(--ws-edge);
+  border-radius: 14px;
+  background: #fbfdff;
+  margin-bottom: 12px;
+  overflow: hidden;
+}
+
+.ws-facility-head {
+  width: 100%;
+  justify-content: space-between;
+  padding: 12px 14px;
+  background: #f3f8ff;
+  border-bottom: 1px solid var(--ws-edge);
+  font-size: 13.5px;
+  font-weight: 720;
+  color: var(--ws-navy);
+}
+
+.ws-facility-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ws-facility-events {
+  position: relative;
+  padding: 10px 14px 12px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ws-facility-events::before {
+  content: '';
+  position: absolute;
+  left: 20px;
+  top: 16px;
+  bottom: 16px;
+  width: 2px;
+  background: #cfe0fa;
+}
+
+.ws-tree-event {
+  position: relative;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 58px 28px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--ws-white);
+  border: 1px solid #e4eefb;
+}
+
+.ws-tree-event::before {
+  content: '';
+  position: absolute;
+  left: -9px;
+  top: 50%;
+  width: 9px;
+  height: 2px;
+  background: #cfe0fa;
+}
+
+.ws-tree-event:hover {
+  border-color: var(--ws-blue);
+  background: #f7faff;
+}
+
+.ws-tree-event time {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--ws-muted);
+  line-height: 1.25;
+}
+
+.ws-tree-event time small {
+  display: block;
+  font-size: 10.5px;
+}
+
+.ws-summary-card {
+  background: #f8fbff;
+  border: 1px solid var(--ws-edge);
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ws-summary-card h3 {
+  font-size: 15px;
+  font-weight: 740;
+  color: var(--ws-navy);
+  margin: 0;
+}
+
+.ws-summary-card p {
+  font-size: 13.5px;
+  color: var(--ws-text);
+  margin: 0;
+  line-height: 1.55;
+}
+
+/* Responsive */
+@media (max-width: 1100px) {
+  .ws-workspace-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 960px) {
+  .ws-body {
+    grid-template-columns: 1fr;
+  }
+  .ws-sidebar {
+    display: none;
+  }
+  .ws-kpi-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .ws-topbar {
+    padding: 0 12px;
+  }
+  .ws-profile-meta {
+    display: none;
+  }
+  .ws-main {
+    padding: 12px;
+  }
+  .ws-kpi-row {
+    grid-template-columns: 1fr;
+  }
+}
