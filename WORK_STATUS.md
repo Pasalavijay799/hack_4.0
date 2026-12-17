@@ -3,8 +3,8 @@
 > **Protocol for any AI or teammate picking up:**
 > Update `Last Updated` (down to the second, e.g. `YYYY-MM-DD HH:MM:SS +05:30`), `Overall Status`, and `Currently Editing` **before and after every edit**. If `Overall Status` is `IN_PROGRESS` and the timestamp stops advancing, the previous agent stopped mid-task at the file and step shown in `Currently Editing`.
 
-- **Overall Status:** `COMPLETED` (Native per-patient `tags_match='any_strict'` + `prefer_observations=True` live across all 4 patients and 3 Hindsight banks.)
-- **Last Updated:** `2026-12-17 16:35:41 +05:30`
+- **Overall Status:** `COMPLETED` (Automatic SQL-to-Hindsight 3-bank retain + auto per-patient Mental Model creation live on startup, `POST /api/patients`, and `POST /api/patients/{id}/sync`.)
+- **Last Updated:** `2026-12-17 16:55:12 +05:30`
 - **Active Agent:** Antigravity
 - **Currently Editing:** `None`
 
@@ -43,6 +43,7 @@
 - [x] `2026-12-17 16:00:00 +05:30` — Integrated all 3 Hindsight Cloud banks (`Medicine M`, `medibridge-exact-notes`, `medibridge-visit-brief`) into `backend/memory.py`, `backend/app.py`, `backend/groq_api.py`, `backend/seed_hindsight.py`, and `frontend/src/` (`retain_review_banks`, `recall_banks`, structured domain condition briefs + verbatim encounter notes); seeded `medibridge-exact-notes` (`34` docs) and `medibridge-visit-brief` (`5` docs) idempotently, rebuilt `frontend/dist/`, passed **25/25** unit tests, and verified live 3-bank Groq recall (`hindsight_banks: ['Medicine M', 'medibridge-exact-notes', 'medibridge-visit-brief']`).
 - [x] `2026-12-17 16:16:14 +05:30` — Cleaned `7` test review notes and `25` non-medication routine encounters from `Medicine M` (`12` focused reconciliation docs remaining); added `P003` (**Ravi Kumar**, `p_data/patient_03.json`) and `P004` (**Anita Rao**, `p_data/patient_04.json`); enabled Groq + 3-bank Hindsight across all 4 patients (`P001`–`P004`) with strict per-patient tag/metadata/prefix isolation (`backend/memory.py`, `backend/app.py`, `backend/fhir_loader.py`, `frontend/src/main.tsx`); seeded `P002`–`P004` across all 3 Hindsight banks and Supabase Postgres; rebuilt `frontend/dist/` (`index-CdysPT90.js`) and passed **26/26** unit tests.
 - [x] `2026-12-17 16:35:41 +05:30` — Enabled native server-side Hindsight `tags=[f"patient:{patient}"]`, `tags_match="any_strict"` on `arecall()`, plus `prefer_observations=True` on `medibridge-visit-brief` in `backend/memory.py`; backfilled `patient:P001` tags onto all `44` legacy `P001` docs across `Medicine M` (`22` docs), `medibridge-exact-notes` (`60` docs), and `medibridge-visit-brief` (`20` docs) (`0` untagged docs remaining); updated `backend/test_app.py` and passed **26/26** unit tests.
+- [x] `2026-12-17 16:55:12 +05:30` — Automated full Hindsight onboarding for any SQL patient (`backend/memory.py::ensure_patient_mental_model`, `backend/seed_hindsight.py::sync_patients_to_hindsight`, `backend/app.py`): FastAPI startup (`lifespan`) now runs non-blocking background sync across all SQL patients (`Medicine M`, `medibridge-exact-notes`, `medibridge-visit-brief` + auto `refresh_after_consolidation=True` Mental Model creation), and added `POST /api/patients` & `POST /api/patients/{patient}/sync`; passed **27/27** unit tests and verified idempotent sync against live Hindsight Cloud.
 
 ## Patient intake design (Codex)
 - [x] `2026-12-17 11:27:08 +05:30` - Created the [patient data guide](output/pdf/MediBridge-Patient-Data.pdf). Verified all three pages and the embedded visit JSON. Application and cloud settings are unchanged.

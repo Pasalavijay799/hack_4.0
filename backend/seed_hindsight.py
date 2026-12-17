@@ -1,10 +1,10 @@
-"""Idempotent structured seed across all patients (P001-P004) in MediBridge Hindsight banks."""
+"""Idempotent structured sync of SQL patients (data + Mental Models) into MediBridge Hindsight banks."""
 import asyncio
 import re
-
-from hindsight_client import Hindsight
+from typing import Any, Iterable
 
 from . import app
+from .memory import ensure_patient_mental_model
 
 
 def _patient_tag(pid: str) -> list[str]:
@@ -49,10 +49,9 @@ def _build_handoff_items(pid: str, patient_meta: dict, events: list[dict], revie
 
 
 def _build_exact_note_items(pid: str, patient_meta: dict, events: list[dict], reviews: list) -> list[dict]:
-    prefix = f"S{pid[-1]}-E"
     items: list[dict] = []
     for ev in reversed(events):
-        if ev["id"].startswith(prefix):
+        if ev["kind"] not in ("prescribed", "stopped"):
             items.append({
                 "document_id": ev["id"],
                 "content": (
@@ -121,7 +120,7 @@ def _build_visit_brief_items(pid: str, patient_meta: dict, events: list[dict], r
             "content": (
                 f"Patient condition overview: {patient_meta['name']} (ID {pid}, {patient_meta['age']} yrs, "
                 f"{patient_meta['sex']}). Primary latest site: {patient_meta['site']}. "
-                f"Longitudinal care across {len(hospitals)} facilities ({', '.join(hospitals)}) "
+                f"Longitudinal care across {len(hospitals)} facilities ({', '.join(hospitals) or patient_meta['site']}) "
                 f"from {span} covering {len(events)} clinical records."
             ),
             "context": f"Structured demographic and cross-facility overview for {patient_meta['name']} ({pid}).",
@@ -174,35 +173,46 @@ def _build_visit_brief_items(pid: str, patient_meta: dict, events: list[dict], r
     ]
 
 
-async def _seed_bank(client: Hindsight, bank_id: str, items: list[dict]) -> None:
+async def _seed_bank(client: Any, bank_id: str, items: list[dict]) -> int:
+    if not items:
+        return 0
     existing = await client.alist_documents(bank_id)
     existing_ids = {d.id for d in existing.items}
     missing = [it for it in items if it["document_id"] not in existing_ids]
     if not missing:
         print(f"Bank '{bank_id}': already up to date ({len(existing_ids)} docs).")
-        return
+        return 0
     print(f"Bank '{bank_id}': retaining {len(missing)} new structured docs...")
     res = await client.aretain_batch(bank_id=bank_id, items=missing, retain_async=False)
     print(f"Bank '{bank_id}': retain result -> success={res.success}, items={res.items_count}")
+    return len(missing)
 
 
-async def seed_all_patients(patient_ids: tuple[str, ...] = ("P001", "P002", "P003", "P004")) -> None:
-    app.setup()
+async def sync_patients_to_hindsight(patient_ids: Iterable[str] | None = None, *, client: Any = None) -> dict:
+    """Idempotently sync SQL patients (structured 3-bank docs + per-patient Mental Models) to Hindsight."""
     config = app.settings()
     key = (config.get("HINDSIGHT_API_KEY") or "").strip()
     url = (config.get("HINDSIGHT_BASE_URL") or "").strip().rstrip("/")
     banks = app._hindsight_banks(config)
     if not key or not banks or not url:
-        raise SystemExit("Configure HINDSIGHT_API_KEY, HINDSIGHT_BASE_URL, and bank IDs in backend/.env.")
+        raise RuntimeError("Configure HINDSIGHT_API_KEY, HINDSIGHT_BASE_URL, and bank IDs in backend/.env.")
+
+    with app.database() as db:
+        if patient_ids is None:
+            pids = [r["id"] for r in db.execute("SELECT id FROM patients ORDER BY id").fetchall()]
+        else:
+            pids = list(dict.fromkeys(patient_ids))
+        patient_rows = {pid: app._patient_record(db, pid) for pid in pids}
 
     per_bank: dict[str, list[dict]] = {bank_id: [] for _, bank_id in banks}
-    for pid in patient_ids:
-        events = app.timeline(pid)
-        reviews = app.open_reviews(pid, events)
-        with app.database() as db:
-            patient_meta = app._patient_record(db, pid)
+    synced_patients: list[tuple[str, str]] = []
+    for pid in pids:
+        patient_meta = patient_rows.get(pid)
         if not patient_meta:
             continue
+        synced_patients.append((pid, patient_meta["name"]))
+        events = app.timeline(pid)
+        reviews = app.open_reviews(pid, events)
         for role, bank_id in banks:
             if role == "handoff":
                 per_bank[bank_id].extend(_build_handoff_items(pid, patient_meta, events, reviews))
@@ -211,12 +221,35 @@ async def seed_all_patients(patient_ids: tuple[str, ...] = ("P001", "P002", "P00
             else:
                 per_bank[bank_id].extend(_build_visit_brief_items(pid, patient_meta, events, reviews))
 
-    client = Hindsight(base_url=url, api_key=key, timeout=60, max_attempts=1)
+    owns_client = client is None
+    hc = client or app.Hindsight(base_url=url, api_key=key, timeout=60, max_attempts=1)
+    retained: dict[str, int] = {}
+    mental_models_created: list[str] = []
     try:
         for _, bank_id in banks:
-            await _seed_bank(client, bank_id, per_bank[bank_id])
+            retained[bank_id] = await _seed_bank(hc, bank_id, per_bank[bank_id])
+
+        brief_bank = next((bid for role, bid in banks if role == "brief"), banks[0][1])
+        existing_models = list(getattr(await hc.alist_mental_models(brief_bank), "items", None) or [])
+        for pid, pname in synced_patients:
+            created = await ensure_patient_mental_model(hc, brief_bank, pid, pname, existing_models=existing_models)
+            if created:
+                mental_models_created.append(pid)
+                existing_models.append(type("_MM", (), {"id": f"{pid.lower()}-brief", "name": f"{pid} · {pname} Brief", "tags": [f"patient:{pid}"]})())
     finally:
-        await client.aclose()
+        if owns_client:
+            await hc.aclose()
+
+    return {
+        "patients": [pid for pid, _ in synced_patients],
+        "retained": retained,
+        "mental_models_created": mental_models_created,
+    }
+
+
+async def seed_all_patients(patient_ids: Iterable[str] | None = None) -> None:
+    app.setup()
+    await sync_patients_to_hindsight(patient_ids)
 
 
 if __name__ == "__main__":

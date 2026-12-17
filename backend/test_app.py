@@ -397,3 +397,59 @@ class WorkspaceTests(unittest.TestCase):
         self.assertNotIn("Willard Vandervort", sent)
         self.assertNotIn("P001 secret review note", sent)
         self.assertIn("Ravi Kumar imported Hydrochlorothiazide history.", sent)
+
+    def test_add_sql_patient_auto_retains_and_creates_mental_model(self):
+        self.config.return_value = {
+            **self.config.return_value,
+            "HINDSIGHT_BANK_ID": "Medicine M",
+            "HINDSIGHT_EXACT_NOTES_BANK_ID": "medibridge-exact-notes",
+            "HINDSIGHT_VISIT_BRIEF_BANK_ID": "medibridge-visit-brief",
+        }
+        self.fake.alist_documents = AsyncMock(return_value=SimpleNamespace(items=[]))
+        self.fake.aretain_batch = AsyncMock(return_value=SimpleNamespace(success=True, items_count=1))
+        self.fake.alist_mental_models = AsyncMock(return_value=SimpleNamespace(items=[]))
+        self.fake.acreate_mental_model = AsyncMock(return_value=SimpleNamespace(operation_id="op-1"))
+
+        res = self.client.post("/api/patients", headers=HEADERS, json={
+            "id": "P005",
+            "name": "Meera Nair",
+            "age": 48,
+            "sex": "Female",
+            "site": "Apollo Demo Hospital",
+            "events": [
+                {
+                    "id": "S5-M01",
+                    "hospital": "Sunshine Demo Clinic",
+                    "date": "2024-05-10",
+                    "title": "Completed order: Metformin",
+                    "kind": "stopped",
+                    "procedure": "MedicationRequest (completed)",
+                    "medicine": "Metformin 500 mg",
+                    "excerpt": "Metformin 500 mg recorded with FHIR status 'completed' at Sunshine Demo Clinic on 2024-05-10.",
+                },
+                {
+                    "id": "S5-E01",
+                    "hospital": "Apollo Demo Hospital",
+                    "date": "2026-11-01",
+                    "title": "Imported medication history",
+                    "kind": "imported_history",
+                    "procedure": "Medication reconciliation",
+                    "excerpt": "Recorded medication list: Metformin 500 mg — imported list, current use unconfirmed.",
+                },
+            ],
+        })
+        self.assertEqual(res.status_code, 201)
+        body = res.json()
+        self.assertTrue(body["hindsight_synced"])
+        self.assertEqual(body["mental_models_created"], ["P005"])
+        self.assertEqual(self.fake.aretain_batch.await_count, 3)
+        self.fake.acreate_mental_model.assert_awaited_once()
+        mm_kwargs = self.fake.acreate_mental_model.await_args.kwargs
+        self.assertEqual(mm_kwargs["bank_id"], "medibridge-visit-brief")
+        self.assertEqual(mm_kwargs["id"], "p005-brief")
+        self.assertEqual(mm_kwargs["tags"], ["patient:P005"])
+        self.assertEqual(mm_kwargs["trigger"], {"refresh_after_consolidation": True})
+
+        tl = self.client.get("/api/patients/P005/timeline").json()
+        self.assertEqual(tl["patient"]["name"], "Meera Nair")
+        self.assertEqual(tl["flag"], ["S5-M01", "S5-E01"])

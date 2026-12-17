@@ -1,4 +1,5 @@
 """Local MediBridge workspace for synthetic records. Run via start.ps1."""
+import asyncio
 import json
 import os
 import re
@@ -180,10 +181,25 @@ def setup():
                        ("P001", REVIEW.id, REVIEW.note, json.dumps(REVIEW.source_ids)))
 
 
+async def _startup_hindsight_sync() -> None:
+    try:
+        from .seed_hindsight import sync_patients_to_hindsight
+        await sync_patients_to_hindsight()
+    except Exception:
+        pass
+
+
 @asynccontextmanager
 async def lifespan(app):
     setup()
-    yield
+    sync_task = None
+    if DB == DEFAULT_DB and _hindsight_configured(settings()):
+        sync_task = asyncio.create_task(_startup_hindsight_sync())
+    try:
+        yield
+    finally:
+        if sync_task and not sync_task.done():
+            sync_task.cancel()
 
 
 def _allowed_hosts() -> list[str]:
@@ -265,9 +281,37 @@ def open_reviews(patient, events, db=None):
             for r in reviews(patient, events, db) if not r["closed"]]
 
 
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)]
+
+
 class AccessGrant(BaseModel):
     model_config = ConfigDict(extra="forbid")
     granted: bool
+
+
+class NewEvent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=32)]
+    hospital: Text
+    date: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\d{4}-\d{2}-\d{2}$")]
+    title: Text
+    kind: Literal["surgery", "prescribed", "stopped", "imported_history", "followup"] = "followup"
+    procedure: str | None = None
+    medicine: str | None = None
+    excerpt: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class NewPatient(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Za-z0-9_-]{2,24}$")]
+    name: Text
+    age: int = Field(ge=0, le=130)
+    sex: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=24)]
+    site: Text
+    source_file: str = "sql_api"
+    granted: bool = True
+    events: list[NewEvent] = Field(default_factory=list, max_length=100)
+    sync: bool = True
 
 
 @app.get("/api/patients")
@@ -276,6 +320,65 @@ def patients():
         people = [dict(r) for r in db.execute("SELECT id, name, age, sex, site FROM patients ORDER BY id")]
         rows = {r["patient"]: bool(r["granted"]) for r in db.execute("SELECT patient, granted FROM grants")}
     return [{**person, "granted": rows.get(person["id"], True)} for person in people]
+
+
+@app.post("/api/patients", status_code=201)
+async def add_patient(data: NewPatient, request: Request):
+    with database() as db:
+        db.execute(
+            """INSERT INTO patients(id, name, age, sex, site, source_file) VALUES (?,?,?,?,?,?)
+            ON CONFLICT (id) DO UPDATE SET
+            name=excluded.name, age=excluded.age, sex=excluded.sex,
+            site=excluded.site, source_file=excluded.source_file""",
+            (data.id, data.name, data.age, data.sex, data.site, data.source_file),
+        )
+        db.execute(
+            "INSERT INTO grants(patient, granted) VALUES (?, ?) ON CONFLICT (patient) DO UPDATE SET granted=excluded.granted",
+            (data.id, int(data.granted)),
+        )
+        if data.events:
+            db.executemany(
+                """INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?)
+                ON CONFLICT (patient, id) DO UPDATE SET
+                hospital=excluded.hospital, date=excluded.date, title=excluded.title,
+                kind=excluded.kind, procedure=excluded.procedure, medicine=excluded.medicine,
+                excerpt=excluded.excerpt""",
+                [(data.id, e.id, e.hospital, e.date, e.title, e.kind,
+                  e.procedure, e.medicine, e.excerpt) for e in data.events],
+            )
+    synced = False
+    mm_created: list[str] = []
+    notice = None
+    if data.sync and data.granted and (DB == DEFAULT_DB or request.headers.get("X-MediBridge-Cloud") == "once"):
+        if _hindsight_configured(settings()):
+            try:
+                from .seed_hindsight import sync_patients_to_hindsight
+                res = await sync_patients_to_hindsight([data.id])
+                synced = True
+                mm_created = res.get("mental_models_created", [])
+            except Exception as exc:
+                notice = f"Saved patient in SQL; Hindsight sync failed: {exc}"
+    return {
+        "patient": {"id": data.id, "name": data.name, "age": data.age, "sex": data.sex, "site": data.site, "granted": data.granted},
+        "events_added": len(data.events),
+        "hindsight_synced": synced,
+        "mental_models_created": mm_created,
+        "notice": notice,
+    }
+
+
+@app.post("/api/patients/{patient}/sync")
+async def sync_patient(patient: str, request: Request):
+    check_patient(patient)
+    if DB != DEFAULT_DB and request.headers.get("X-MediBridge-Cloud") != "once":
+        raise HTTPException(403, "Confirm one cloud operation.")
+    if not _hindsight_configured(settings()):
+        raise HTTPException(503, "Check your Hindsight settings in backend/.env.")
+    try:
+        from .seed_hindsight import sync_patients_to_hindsight
+        return await sync_patients_to_hindsight([patient])
+    except Exception as exc:
+        raise HTTPException(503, "Hindsight unavailable. Check the connection, bank and credits.") from exc
 
 
 @app.post("/api/patients/{patient}/access")
@@ -340,9 +443,6 @@ def source(patient: str, source_id: str):
         if event["id"] == source_id:
             return event
     raise HTTPException(404, "Source unavailable for this patient.")
-
-
-Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)]
 
 
 class Note(BaseModel):

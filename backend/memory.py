@@ -277,3 +277,43 @@ async def recall_banks(
     if not used_banks and first_err is not None:
         raise first_err
     return matched_reviews, matched_events, recalled_facts, used_banks
+
+
+async def ensure_patient_mental_model(
+    client: Hindsight,
+    brief_bank_id: str,
+    patient: str,
+    patient_name: str,
+    existing_models: Iterable | None = None,
+) -> bool:
+    """Create a refreshing per-patient Mental Model in the visit-brief bank if missing."""
+    if existing_models is None:
+        resp = await client.alist_mental_models(brief_bank_id)
+        models = list(getattr(resp, "items", None) or [])
+    else:
+        models = list(existing_models)
+
+    mm_id = (re.sub(r"[^a-z0-9-]+", "-", patient.lower()).strip("-") or "patient") + "-brief"
+    patient_tag = f"patient:{patient}"
+    already_exists = any(
+        getattr(m, "id", None) in (mm_id, patient_tag)
+        or patient_tag in (getattr(m, "tags", None) or [])
+        or patient.lower() in (getattr(m, "name", None) or "").lower()
+        for m in models
+    )
+    if already_exists:
+        return False
+
+    await client.acreate_mental_model(
+        bank_id=brief_bank_id,
+        id=mm_id,
+        name=f"{patient} · {patient_name} Brief",
+        source_query=(
+            f"Summarize chronic conditions, past procedures, active vs completed medications, "
+            f"allergies, unresolved discrepancies, and open clinician follow-ups for {patient_name}."
+        ),
+        tags=[patient_tag],
+        max_tokens=512,
+        trigger={"refresh_after_consolidation": True},
+    )
+    return True
