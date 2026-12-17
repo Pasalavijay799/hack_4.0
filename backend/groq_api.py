@@ -108,7 +108,7 @@ def payload(
     }
     return {
         "model": model,
-        "temperature": 0.2,
+        "temperature": 0,
         "reasoning_effort": "low",
         "max_completion_tokens": 3000,
         "messages": [
