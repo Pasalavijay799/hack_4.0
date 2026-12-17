@@ -1,4 +1,4 @@
-"""Idempotent structured seed of P001 across all configured MediBridge Hindsight banks."""
+"""Idempotent structured seed across all patients (P001-P004) in MediBridge Hindsight banks."""
 import asyncio
 import re
 
@@ -7,25 +7,33 @@ from hindsight_client import Hindsight
 from . import app
 
 
-def _build_handoff_items(events: list[dict], reviews: list) -> list[dict]:
+def _patient_tag(pid: str) -> list[str]:
+    return [f"patient:{pid}"]
+
+
+def _build_handoff_items(pid: str, patient_meta: dict, events: list[dict], reviews: list) -> list[dict]:
     seen_meds: set[tuple[str, str]] = set()
     selected: list[dict] = []
+    flag_ids = set(app.issues(events))
     for ev in reversed(events):  # oldest -> newest
+        if ev["id"] in flag_ids:
+            selected.append(ev)
+            continue
         if ev["kind"] in ("prescribed", "stopped"):
             key = (ev["medicine"] or ev["title"], ev["kind"])
-            if key in seen_meds and ev["id"] != "S1-M22":
+            if key in seen_meds:
                 continue
             seen_meds.add(key)
-        selected.append(ev)
+            selected.append(ev)
 
     items = [
         {
             "document_id": ev["id"],
-            "content": f"[{ev['date']}] {ev['hospital']} — {ev['title']}. {ev['excerpt']}",
+            "content": f"Patient {patient_meta['name']} ({pid}) | [{ev['date']}] {ev['hospital']} — {ev['title']}. {ev['excerpt']}",
             "timestamp": f"{ev['date']}T12:00:00Z",
-            "context": f"Historical EHR clinical record for Willard Vandervort (P001) at {ev['hospital']}.",
-            "metadata": {"event_id": ev["id"], "hospital": ev["hospital"], "date": ev["date"], "kind": ev["kind"]},
-            "tags": ["ehr_history", ev["kind"]],
+            "context": f"Medication reconciliation / clinical handoff record for {patient_meta['name']} ({pid}).",
+            "metadata": {"patient": pid, "event_id": ev["id"], "hospital": ev["hospital"], "date": ev["date"], "kind": ev["kind"]},
+            "tags": [*_patient_tag(pid), "ehr_history", ev["kind"]],
         }
         for ev in selected
     ]
@@ -33,40 +41,41 @@ def _build_handoff_items(events: list[dict], reviews: list) -> list[dict]:
         items.append({
             "document_id": rev.document_id,
             "content": rev.note,
-            "context": "Doctor-confirmed follow-up task and medication reconciliation for a synthetic patient.",
-            "metadata": {"review_id": rev.id, "version": str(rev.version), "source_ids": ",".join(rev.source_ids)},
-            "tags": ["review", "open_handoff"],
+            "context": f"Doctor-confirmed follow-up task and medication reconciliation for {patient_meta['name']} ({pid}).",
+            "metadata": {"patient": pid, "review_id": rev.id, "version": str(rev.version), "source_ids": ",".join(rev.source_ids)},
+            "tags": [*_patient_tag(pid), "review", "open_handoff"],
         })
     return items
 
 
-def _build_exact_note_items(events: list[dict], reviews: list) -> list[dict]:
+def _build_exact_note_items(pid: str, patient_meta: dict, events: list[dict], reviews: list) -> list[dict]:
+    prefix = f"S{pid[-1]}-E"
     items: list[dict] = []
     for ev in reversed(events):
-        if ev["id"].startswith("S1-E"):
+        if ev["id"].startswith(prefix):
             items.append({
                 "document_id": ev["id"],
                 "content": (
-                    f"[{ev['date']}] Facility: {ev['hospital']} | Source: {ev['id']} | "
-                    f"Record: {ev['title']} | {ev['excerpt']}"
+                    f"Patient: {patient_meta['name']} ({pid}) | [{ev['date']}] Facility: {ev['hospital']} | "
+                    f"Source: {ev['id']} | Record: {ev['title']} | {ev['excerpt']}"
                 ),
                 "timestamp": f"{ev['date']}T12:00:00Z",
-                "context": "Verbatim clinical encounter documentation preserving dates, facilities, and uncertainty.",
-                "metadata": {"event_id": ev["id"], "hospital": ev["hospital"], "date": ev["date"]},
-                "tags": ["exact_note", ev["kind"]],
+                "context": f"Verbatim clinical encounter documentation for {patient_meta['name']} ({pid}).",
+                "metadata": {"patient": pid, "event_id": ev["id"], "hospital": ev["hospital"], "date": ev["date"]},
+                "tags": [*_patient_tag(pid), "exact_note", ev["kind"]],
             })
     for rev in reviews:
         items.append({
             "document_id": rev.document_id,
             "content": rev.note,
-            "context": "Verbatim clinician follow-up review note preserving original wording and source IDs.",
-            "metadata": {"review_id": rev.id, "version": str(rev.version), "source_ids": ",".join(rev.source_ids)},
-            "tags": ["exact_note", "review"],
+            "context": f"Verbatim clinician follow-up review note for {patient_meta['name']} ({pid}).",
+            "metadata": {"patient": pid, "review_id": rev.id, "version": str(rev.version), "source_ids": ",".join(rev.source_ids)},
+            "tags": [*_patient_tag(pid), "exact_note", "review"],
         })
     return items
 
 
-def _build_visit_brief_items(patient_meta: dict, events: list[dict], reviews: list) -> list[dict]:
+def _build_visit_brief_items(pid: str, patient_meta: dict, events: list[dict], reviews: list) -> list[dict]:
     hospitals = sorted({e["hospital"] for e in events})
     dates = sorted(e["date"] for e in events if e.get("date"))
     span = f"{dates[0]} to {dates[-1]}" if dates else "N/A"
@@ -103,59 +112,64 @@ def _build_visit_brief_items(patient_meta: dict, events: list[dict], reviews: li
             stopped_meds.append(label)
 
     flag_ids = app.issues(events)
-    cond_lines = "; ".join(f"{name} ({d1}..{d2})" for name, (d1, d2) in conditions.items()) or "None documented."
+    cond_lines = "; ".join(f"{name} ({d1}..{d2})" for name, (d1, d2) in conditions.items()) or "None explicitly coded; see clinical notes."
     open_lines = "\n".join(f"- {r.id} (sources {', '.join(r.source_ids)}): {r.note}" for r in reviews) or "None open."
 
     return [
         {
-            "document_id": "P001-BRIEF-PROFILE",
+            "document_id": f"{pid}-BRIEF-PROFILE",
             "content": (
-                f"Patient condition overview: {patient_meta['name']} (ID P001, {patient_meta['age']} yrs, "
+                f"Patient condition overview: {patient_meta['name']} (ID {pid}, {patient_meta['age']} yrs, "
                 f"{patient_meta['sex']}). Primary latest site: {patient_meta['site']}. "
                 f"Longitudinal care across {len(hospitals)} facilities ({', '.join(hospitals)}) "
                 f"from {span} covering {len(events)} clinical records."
             ),
-            "context": "Structured patient demographic and cross-facility continuity overview.",
-            "tags": ["visit_brief", "demographics"],
+            "context": f"Structured demographic and cross-facility overview for {patient_meta['name']} ({pid}).",
+            "metadata": {"patient": pid},
+            "tags": [*_patient_tag(pid), "visit_brief", "demographics"],
         },
         {
-            "document_id": "P001-BRIEF-CONDITIONS",
+            "document_id": f"{pid}-BRIEF-CONDITIONS",
             "content": (
-                f"Longitudinal diagnoses and clinical conditions for {patient_meta['name']} (P001): "
+                f"Longitudinal diagnoses and clinical conditions for {patient_meta['name']} ({pid}): "
                 f"{cond_lines}. Allergies documented: {', '.join(allergies) or 'None verified'}."
             ),
-            "context": "Structured longitudinal chronic and acute condition summary.",
-            "tags": ["visit_brief", "conditions"],
+            "context": f"Structured longitudinal condition summary for {patient_meta['name']} ({pid}).",
+            "metadata": {"patient": pid},
+            "tags": [*_patient_tag(pid), "visit_brief", "conditions"],
         },
         {
-            "document_id": "P001-BRIEF-MEDICATIONS",
+            "document_id": f"{pid}-BRIEF-MEDICATIONS",
             "content": (
-                f"Medication profile for {patient_meta['name']} (P001). "
+                f"Medication profile for {patient_meta['name']} ({pid}). "
                 f"Active prescriptions: {'; '.join(active_meds) or 'None'}. "
                 f"Latest completed/stopped orders: {'; '.join(stopped_meds[-5:]) or 'None'}. "
                 f"Open medication discrepancy sources: {', '.join(flag_ids) or 'None'}. "
                 f"Note: carried-forward medication lists on later encounters do not prove active current consumption."
             ),
-            "context": "Structured active vs completed medication reconciliation summary.",
-            "tags": ["visit_brief", "medications"],
+            "context": f"Structured active vs completed medication reconciliation for {patient_meta['name']} ({pid}).",
+            "metadata": {"patient": pid},
+            "tags": [*_patient_tag(pid), "visit_brief", "medications"],
         },
         {
-            "document_id": "P001-BRIEF-PROCEDURES",
+            "document_id": f"{pid}-BRIEF-PROCEDURES",
             "content": (
-                f"Major clinical procedures, hospitalizations, and screenings for {patient_meta['name']} (P001): "
-                + "; ".join(procedures[-12:]) + "."
+                f"Major clinical procedures and encounters for {patient_meta['name']} ({pid}): "
+                + ("; ".join(procedures[-12:]) if procedures else "See encounter list") + "."
             ),
-            "context": "Structured longitudinal procedure and screening summary.",
-            "tags": ["visit_brief", "procedures"],
+            "context": f"Structured procedure and encounter summary for {patient_meta['name']} ({pid}).",
+            "metadata": {"patient": pid},
+            "tags": [*_patient_tag(pid), "visit_brief", "procedures"],
         },
         {
-            "document_id": "P001-BRIEF-OPEN-HANDOFF",
+            "document_id": f"{pid}-BRIEF-OPEN-HANDOFF",
             "content": (
-                f"Currently open clinician handoff tasks & live visit observations for {patient_meta['name']} (P001):\n"
+                f"Currently open clinician handoff tasks & live visit observations for {patient_meta['name']} ({pid}):\n"
                 f"{open_lines}"
             ),
-            "context": "Structured summary of open clinician follow-ups and current patient condition notes.",
-            "tags": ["visit_brief", "open_handoff"],
+            "context": f"Open clinician follow-ups for {patient_meta['name']} ({pid}).",
+            "metadata": {"patient": pid},
+            "tags": [*_patient_tag(pid), "visit_brief", "open_handoff"],
         },
     ]
 
@@ -172,13 +186,8 @@ async def _seed_bank(client: Hindsight, bank_id: str, items: list[dict]) -> None
     print(f"Bank '{bank_id}': retain result -> success={res.success}, items={res.items_count}")
 
 
-async def seed_p001_history() -> None:
+async def seed_all_patients(patient_ids: tuple[str, ...] = ("P001", "P002", "P003", "P004")) -> None:
     app.setup()
-    events = app.timeline("P001")
-    reviews = app.open_reviews("P001", events)
-    with app.database() as db:
-        patient_meta = app._patient_record(db, "P001")
-
     config = app.settings()
     key = (config.get("HINDSIGHT_API_KEY") or "").strip()
     url = (config.get("HINDSIGHT_BASE_URL") or "").strip().rstrip("/")
@@ -186,19 +195,29 @@ async def seed_p001_history() -> None:
     if not key or not banks or not url:
         raise SystemExit("Configure HINDSIGHT_API_KEY, HINDSIGHT_BASE_URL, and bank IDs in backend/.env.")
 
-    client = Hindsight(base_url=url, api_key=key, timeout=60, max_attempts=1)
-    try:
+    per_bank: dict[str, list[dict]] = {bank_id: [] for _, bank_id in banks}
+    for pid in patient_ids:
+        events = app.timeline(pid)
+        reviews = app.open_reviews(pid, events)
+        with app.database() as db:
+            patient_meta = app._patient_record(db, pid)
+        if not patient_meta:
+            continue
         for role, bank_id in banks:
             if role == "handoff":
-                items = _build_handoff_items(events, reviews)
+                per_bank[bank_id].extend(_build_handoff_items(pid, patient_meta, events, reviews))
             elif role == "exact":
-                items = _build_exact_note_items(events, reviews)
+                per_bank[bank_id].extend(_build_exact_note_items(pid, patient_meta, events, reviews))
             else:
-                items = _build_visit_brief_items(patient_meta, events, reviews)
-            await _seed_bank(client, bank_id, items)
+                per_bank[bank_id].extend(_build_visit_brief_items(pid, patient_meta, events, reviews))
+
+    client = Hindsight(base_url=url, api_key=key, timeout=60, max_attempts=1)
+    try:
+        for _, bank_id in banks:
+            await _seed_bank(client, bank_id, per_bank[bank_id])
     finally:
         await client.aclose()
 
 
 if __name__ == "__main__":
-    asyncio.run(seed_p001_history())
+    asyncio.run(seed_all_patients())

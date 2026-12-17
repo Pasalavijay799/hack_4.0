@@ -181,7 +181,7 @@ function App() {
   function ask(text: string, selected?: Mode, engine?: Engine) {
     const clean = text.trim()
     if (!clean || busy) return
-    const useAgent = id === 'P001' && Boolean(config?.groq_configured) && (engine ? engine === 'groq' : true)
+    const useAgent = Boolean(config?.groq_configured) && (engine ? engine === 'groq' : true)
     const chosenEngine: Engine = engine ?? (useAgent ? 'groq' : 'local')
     let chosenMode: Mode = selected ?? mode
     if (!selected && useAgent && chosenMode === 'memory' && config?.hindsight_configured) {
@@ -237,7 +237,7 @@ function App() {
       <p>{review.note}</p>{references(review.source_ids)}
       {!review.closed && <div className="review-actions">
         <button disabled={busy} onClick={() => setPanel({type:'close',review})}><Check/>Close review</button>
-        {id === 'P001' && !review.synced &&
+        {!review.synced &&
           <button disabled={busy} onClick={() => setPanel({type:'retain',review})}><Cloud/>Retry Hindsight sync</button>}
       </div>}
     </article>
@@ -373,12 +373,12 @@ function App() {
           </div>}
           <div className="composer">
             <form onSubmit={e => {e.preventDefault(); ask(input)}}>
-              <input aria-label="Question about this patient" placeholder={id === 'P001' && config?.groq_configured ? 'Ask MediBridge Agent or report a symptom/update…' : 'Ask about this patient…'} value={input}
+              <input aria-label="Question about this patient" placeholder={config?.groq_configured ? 'Ask MediBridge Agent or report a symptom/update…' : 'Ask about this patient…'} value={input}
                 onChange={e => setInput(e.target.value)} maxLength={600} disabled={busy || !events.length}/>
               <button type="submit" className="send" aria-label="Ask question" disabled={busy || !input.trim()}>
                 {busy ? <LoaderCircle className="spin"/> : <ArrowUp/>}</button>
             </form>
-            <small><Cloud/>Online · {config?.database === 'postgres' ? 'Supabase Postgres' : 'SQL'}{id === 'P001' && config?.hindsight_configured ? (config.hindsight_banks && config.hindsight_banks.length > 1 ? ` · Hindsight (${config.hindsight_banks.length} banks)` : ' · Hindsight') : ''}{id === 'P001' && config?.groq_configured ? ' · Groq' : ''}</small>
+            <small><Cloud/>Online · {config?.database === 'postgres' ? 'Supabase Postgres' : 'SQL'}{config?.hindsight_configured ? (config.hindsight_banks && config.hindsight_banks.length > 1 ? ` · Hindsight (${config.hindsight_banks.length} banks)` : ' · Hindsight') : ''}{config?.groq_configured ? ' · Groq' : ''}</small>
           </div>
         </section>
       </div>
@@ -391,7 +391,7 @@ function App() {
         <button className="primary" onClick={() => addReview(panel.sources)}><Plus/>Add review</button>
       </>}
       {panel.type === 'edit' && <NoteForm events={events} ids={panel.sources} busy={busy}
-        canRetain={id === 'P001' && Boolean(config?.hindsight_configured)}
+        canRetain={Boolean(config?.hindsight_configured)}
         save={(note, source_ids, retain) => changeReview('', {note, source_ids, retain},
           retain ? 'Saved to SQL & retained in Hindsight.' : 'Review saved to SQL. Try asking about open follow-ups.', retain)}/>}
       {panel.type === 'help' && <>
@@ -406,7 +406,7 @@ function App() {
       </>}
       {panel.type === 'retain' && <>
         <blockquote>{panel.review.note}</blockquote>
-        <p>Send this synthetic note and its source IDs to Hindsight Cloud for P001? This one-time operation may use credits. Keep real patient information out of the demo.</p>
+        <p>Send this synthetic note and its source IDs to Hindsight Cloud for {id}? This one-time operation may use credits. Keep real patient information out of the demo.</p>
         <button className="primary" disabled={busy} onClick={() => changeReview('/' + panel.review.id + '/retain', {}, 'Hindsight accepted the review.', true)}>
           {busy ? <LoaderCircle className="spin"/> : <Cloud/>}Send once to Hindsight</button>
       </>}

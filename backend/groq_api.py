@@ -59,10 +59,10 @@ Decide whether the doctor's message includes a NEW clinical update to record:
 - Leave `new_note` as "" ONLY when the message is purely a question about past/existing records, a summary request, or a greeting with NO new patient update reported (for example: "Did he have chest pain before?", "Summarize his history", "What follow-ups are open?", "hi").
 Write `summary` as a clear, natural, colleague-to-colleague response (2 to 5 sentences):
 - If `new_note` is non-empty, confirm you have logged the update into the patient's chart and memory, and mention any relevant prior history from `records` or `open_reviews`.
-- When asked for a summary or patient status, cover BOTH (1) key past history (conditions, major procedures/colonoscopies, earlier medications) and (2) current status (most recent visit, active medications, allergies, and any open clinician follow-ups or reported symptoms in `open_reviews`), drawing cleanly from `[Condition Brief]`, `[Exact Note]`, and `[Handoff]` memories when present.
+- When asked for a summary or patient status, cover BOTH (1) key past history (conditions, major procedures/colonoscopies, earlier medications) and (2) current status (most recent visit, active medications, allergies, and any open clinician follow-ups or reported symptoms in `open_reviews`), drawing cleanly from `records`, `open_reviews`, and `hindsight_memories` when present.
 - If the doctor asks about a specific symptom or event (such as fever) that is not recorded, explicitly state whether it is absent or present in `records` and `open_reviews` while mentioning related findings (such as viral sinusitis).
 - Do not put raw source IDs inside `summary` or `claims` text.
-Put each supporting factual statement from `records` or `open_reviews` in `claims` (at most 10 concise claims) with exact supporting IDs in `source_ids` (if the doctor only reported a brand-new observation with no prior supporting record needed, `claims` may cite the most relevant current encounter/flag ID or be empty `[]`).
+Put each supporting factual statement from `records` or `open_reviews` in `claims` (at most 10 concise claims) citing ONLY exact `id` strings present in `records[].id` or `open_reviews[].id` inside `source_ids` — NEVER output `source_ids: []` and NEVER put bank/label names (`Condition Brief`, `Exact Note`, `Handoff`) or patient IDs in `source_ids`. If no claims apply, return `claims: []`.
 Use dated facility records for historical facts; an imported or carried-forward medication list cannot establish current use.
 Use review IDs in `source_ids` for pending actions or clinician-noted symptoms and identify them as a clinician's note. Never invent tasks.
 In `follow_up`, suggest one short, helpful next question or check for the doctor (under 140 chars, or empty string).
@@ -160,6 +160,9 @@ async def generate(
             for opt in ("summary", "follow_up", "new_note"):
                 if raw_content.get(opt) is None:
                     raw_content[opt] = ""
+            raw_claims = raw_content.get("claims")
+            if isinstance(raw_claims, list) and any(isinstance(c, dict) and c.get("source_ids") for c in raw_claims):
+                raw_content["claims"] = [c for c in raw_claims if isinstance(c, dict) and c.get("source_ids")][:16]
         answer = Answer.model_validate(raw_content)
     except (ValidationError, ValueError, KeyError, IndexError, TypeError, AttributeError):
         raise GroqError("Groq returned an unreadable answer.") from None

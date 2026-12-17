@@ -113,7 +113,7 @@ def setup():
         if p_patients:
             already_seeded = (
                 db.execute("SELECT count(*) AS n FROM patients").fetchone()["n"] == len(p_patients)
-                and db.execute("SELECT count(*) AS n FROM events WHERE patient IN ('P001', 'P002')").fetchone()["n"] == len(p_events)
+                and db.execute("SELECT count(*) AS n FROM events WHERE patient IN ('P001', 'P002', 'P003', 'P004')").fetchone()["n"] == len(p_events)
                 and db.execute("SELECT count(*) AS n FROM fhir_resources").fetchone()["n"] == len(p_raws)
                 and db.execute("SELECT 1 FROM events WHERE id = 'A-01' OR id LIKE 'P001-%' LIMIT 1").fetchone() is None
             )
@@ -354,8 +354,9 @@ class Note(BaseModel):
 
 @app.post("/api/patients/{patient}/reviews", status_code=201)
 async def save_review(patient: str, data: Note, request: Request):
-    if data.retain and (patient != "P001" or request.headers.get("X-MediBridge-Cloud") != "once"):
-        raise HTTPException(403, "Confirm one cloud operation for demo patient P001.")
+    check_patient(patient)
+    if data.retain and request.headers.get("X-MediBridge-Cloud") != "once":
+        raise HTTPException(403, "Confirm one cloud operation.")
     valid = {e["id"] for e in timeline(patient)}
     sources = list(dict.fromkeys(data.source_ids))
     if not set(sources) <= valid:
@@ -369,7 +370,9 @@ async def save_review(patient: str, data: Note, request: Request):
     if data.retain:
         try:
             async with cloud(request, patient) as (client, banks):
-                synced, _ = await retain_review_banks(client, banks, Review(rid, 1, data.note, tuple(sources)))
+                synced, _ = await retain_review_banks(
+                    client, banks, Review(rid, 1, data.note, tuple(sources)), patient=patient
+                )
             if synced:
                 with database() as db:
                     db.execute("UPDATE reviews SET synced=1 WHERE patient=? AND id=?", (patient, rid))
@@ -440,8 +443,9 @@ def provider_status():
 
 @asynccontextmanager
 async def cloud(request: Request, patient: str):
-    if patient != "P001" or request.headers.get("X-MediBridge-Cloud") != "once":
-        raise HTTPException(403, "Confirm one cloud operation for demo patient P001.")
+    check_patient(patient)
+    if request.headers.get("X-MediBridge-Cloud") != "once":
+        raise HTTPException(403, "Confirm one cloud operation.")
     config = settings()
     key = (config.get("HINDSIGHT_API_KEY") or "").strip()
     banks = _hindsight_banks(config)
@@ -465,7 +469,7 @@ async def sync_review(patient: str, rid: str, request: Request):
     if not review:
         raise HTTPException(404, "Open review unavailable.")
     async with cloud(request, patient) as (client, banks):
-        confirmed, synced_banks = await retain_review_banks(client, banks, review)
+        confirmed, _ = await retain_review_banks(client, banks, review, patient=patient)
     if not confirmed:
         raise HTTPException(503, "Hindsight did not confirm the write. The local review is saved.")
     with database() as db:
@@ -570,7 +574,7 @@ async def _persist_and_retain(patient: str, note_text: str, sources: list[str], 
     notice = None
     try:
         async with cloud(request, patient) as (client, banks):
-            synced, synced_banks = await retain_review_banks(client, banks, review_obj)
+            synced, synced_banks = await retain_review_banks(client, banks, review_obj, patient=patient)
         if synced:
             with database() as db:
                 db.execute("UPDATE reviews SET synced=1 WHERE patient=? AND id=?", (patient, rid))
@@ -586,15 +590,15 @@ async def ask(patient: str, query: Query, request: Request):
     events = timeline(patient)
     groq = None
     if query.engine == "groq":
-        if patient != "P001" or request.headers.get("X-MediBridge-Groq") != "once":
-            raise HTTPException(403, "Confirm one Groq request for demo patient P001.")
+        if request.headers.get("X-MediBridge-Groq") != "once":
+            raise HTTPException(403, "Confirm one Groq request.")
         try:
             groq = groq_api.Settings.read(settings())
         except groq_api.GroqError as exc:
             raise HTTPException(503, str(exc)) from None
 
     retain_note = detect_retain_note(query.question) if query.mode in ("auto", "cloud") else None
-    if retain_note and patient == "P001" and request.headers.get("X-MediBridge-Cloud") == "once":
+    if retain_note and request.headers.get("X-MediBridge-Cloud") == "once":
         flag_ids = issues(events)
         sources = flag_ids if flag_ids else ([events[0]["id"]] if events else [])
         if sources:
@@ -641,17 +645,22 @@ async def ask(patient: str, query: Query, request: Request):
     hindsight_used = False
     hindsight_action = None
     want_cloud = query.mode == "cloud" or (
-        query.mode == "auto" and patient == "P001" and needs_hindsight(query.question)
+        query.mode == "auto" and needs_hindsight(query.question)
         and request.headers.get("X-MediBridge-Cloud") == "once"
     )
     if query.mode != "records":
         active = open_reviews(patient, events)
         valid_event_ids = [e["id"] for e in events]
+        with database() as db:
+            others = [
+                r["name"] for r in db.execute("SELECT id, name FROM patients WHERE id != ?", (patient,)).fetchall()
+            ]
         if want_cloud:
             try:
                 async with cloud(request, patient) as (client, banks):
                     hits, recalled_event_ids, recalled_facts, recalled_banks = await recall_banks(
-                        client, banks, query.question, active, valid_event_ids
+                        client, banks, query.question, active, valid_event_ids,
+                        patient=patient, excluded_names=others,
                     )
                 current = {r.document_id for r in open_reviews(patient, events)}
                 matches = [r for r in hits if r.document_id in current]
@@ -703,7 +712,6 @@ async def ask(patient: str, query: Query, request: Request):
             if (
                 new_note
                 and query.mode != "records"
-                and patient == "P001"
                 and request.headers.get("X-MediBridge-Cloud") == "once"
                 and not any(new_note.lower() == r.note.lower() for r in open_reviews(patient, events))
             ):
