@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   ArrowDownWideNarrow, ArrowRight, ArrowUp, ArrowUpRight, ArrowUpWideNarrow, BookOpenText,
   Brain, Check, ChevronDown, ChevronRight, CircleHelp, ClipboardList, Cloud, FileText,
-  Files, Hospital, Info, LoaderCircle, MessageSquarePlus, Monitor, Pill,
+  Files, Hospital, Info, LoaderCircle, MessageSquarePlus, Pill,
   Plus, RotateCcw, Sparkles, Stethoscope, TriangleAlert, UserRound, X,
 } from 'lucide-react'
 import '@fontsource-variable/inter'
@@ -14,7 +14,7 @@ import {
   type ProviderStatus, type RecordItem, type Review, type Turn, type Workspace,
 } from './api'
 import { Wave } from './Wave'
-import { Dialog, NoteForm, ProviderPanel, SourceCards, type Panel } from './panels'
+import { Dialog, NoteForm, SourceCards, type Panel } from './panels'
 
 const suggestions = ['Which medications have discrepancies?', 'What follow-ups are still open?', 'Summarize the clinical history']
 const icons = { surgery: Stethoscope, stopped: FileText, imported_history: ClipboardList, prescribed: Pill, followup: BookOpenText }
@@ -34,7 +34,6 @@ function App() {
   const [input, setInput] = useState('')
   const [thread, setThread] = useState<ChatEntry[]>([])
   const [config, setConfig] = useState<ProviderStatus>()
-  const [agentOn, setAgentOn] = useState(true)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const chatRef = useRef<HTMLDivElement>(null)
@@ -161,7 +160,6 @@ function App() {
   const addReview = (sources: string[]) => setPanel({ type: 'edit', sources })
   const showLog = (value: boolean) => { setLog(value); setFilter('') }
   const openHelp = () => setPanel({ type: 'help' })
-  const liveQuestion = input.trim() || question || suggestions[1]
 
   async function transaction(fn: () => Promise<void>) {
     if (busy) return
@@ -183,7 +181,7 @@ function App() {
   function ask(text: string, selected?: Mode, engine?: Engine) {
     const clean = text.trim()
     if (!clean || busy) return
-    const useAgent = id === 'P001' && Boolean(config?.groq_configured) && (engine ? engine === 'groq' : agentOn)
+    const useAgent = id === 'P001' && Boolean(config?.groq_configured) && (engine ? engine === 'groq' : true)
     const chosenEngine: Engine = engine ?? (useAgent ? 'groq' : 'local')
     let chosenMode: Mode = selected ?? mode
     if (!selected && useAgent && chosenMode === 'memory' && config?.hindsight_configured) {
@@ -254,9 +252,9 @@ function App() {
           <button className={log ? 'active' : ''} onClick={() => showLog(true)}><ClipboardList/>Review log</button>
         </nav>
         <div className="nav-tools">
-          <button className="local" disabled={busy} onClick={() => setPanel({type:'mode'})}><i/>Local mode<ChevronDown/></button>
+          <span className="local" title="Connected to online cloud services"><i/>Online mode</span>
           <button className="icon-btn" aria-label="How to test" onClick={openHelp}><CircleHelp/></button>
-          <div className="user" title="Vijay · Demo workspace">VK</div>
+          <div className="user" title="Vijay · Clinical workspace">VK</div>
         </div>
       </div>
     </header>
@@ -373,18 +371,12 @@ function App() {
           </div>}
           <div className="composer">
             <form onSubmit={e => {e.preventDefault(); ask(input)}}>
-              <input aria-label="Question about this patient" placeholder={id === 'P001' && config?.groq_configured && agentOn ? 'Ask MediBridge Agent or report a symptom/update…' : 'Ask about this patient…'} value={input}
+              <input aria-label="Question about this patient" placeholder={id === 'P001' && config?.groq_configured ? 'Ask MediBridge Agent or report a symptom/update…' : 'Ask about this patient…'} value={input}
                 onChange={e => setInput(e.target.value)} maxLength={600} disabled={busy || !events.length}/>
               <button type="submit" className="send" aria-label="Ask question" disabled={busy || !input.trim()}>
                 {busy ? <LoaderCircle className="spin"/> : <ArrowUp/>}</button>
             </form>
-            <small>{id === 'P001' && config?.groq_configured ? <>
-              <button type="button" className="mode-toggle" disabled={busy} onClick={() => setAgentOn(!agentOn)}>
-                {agentOn ? <><Sparkles/>AI Agent{config.hindsight_configured ? ' · Hindsight auto' : ' · SQL'}</> : <><Monitor/>Local search · 0 credits</>}
-              </button>
-              <button className="try-groq" disabled={busy} onClick={() => setPanel({type:'mode'})}>
-                <Cloud/>API test<ChevronRight/></button>
-            </> : <><Monitor/>Local search · No credits</>}</small>
+            <small><Cloud/>Online · {config?.database === 'postgres' ? 'Supabase Postgres' : 'SQL'}{id === 'P001' && config?.hindsight_configured ? ' · Hindsight' : ''}{id === 'P001' && config?.groq_configured ? ' · Groq' : ''}</small>
           </div>
         </section>
       </div>
@@ -401,14 +393,10 @@ function App() {
         save={(note, source_ids, retain) => changeReview('', {note, source_ids, retain},
           retain ? 'Saved to SQL & retained in Hindsight.' : 'Review saved to SQL. Try asking about open follow-ups.', retain)}/>}
       {panel.type === 'help' && <>
-        <p>Use synthetic data only. This workspace shows source excerpts and saved notes, without generating medical advice.</p>
-        <ol><li>Open the medication discrepancy and check both sources.</li><li>Add a review with a follow-up task, then start a new visit.</li>
-          <li>Ask “What follow-ups are still open?” Switch between Records only and With memory to compare.</li></ol>
-        <p>Regular searches use local keyword matches. Choose Ask Groq to generate one summary. Leave Hindsight unchecked to save its credits. Use Review log to send a specific note to Hindsight.</p>
+        <p>MediBridge connects your multi-facility EHR records in Supabase Postgres with Hindsight Cloud memory and Groq reasoning.</p>
+        <ol><li>Open the medication discrepancy and check both sources.</li><li>Add a review or report a new symptom/update directly in chat—notes save to SQL and retain to Hindsight automatically.</li>
+          <li>Click New visit and compare Records only vs With memory on the same question.</li></ol>
       </>}
-      {panel.type === 'mode' && (id === 'P001' ?
-        <ProviderPanel initial={liveQuestion} mode={mode} busy={busy} ask={ask}/> :
-        <p>Cloud testing is limited to demo patient P001.</p>)}
       {panel.type === 'close' && <>
         <blockquote>{panel.review.note}</blockquote>
         <p>This removes the task from future answers and keeps it in the review log. It will not change any cloud copy.</p>
