@@ -8,7 +8,12 @@ import re
 
 ROOT = Path(__file__).resolve().parent.parent
 P_DATA = ROOT / "p_data"
-FILES = [("P001", "patient_01.json"), ("P002", "patient_02.json")]
+FILES = [
+    ("P001", "patient_01.json"),
+    ("P002", "patient_02.json"),
+    ("P003", "patient_03.json"),
+    ("P004", "patient_04.json"),
+]
 
 
 def _iso_date(item: dict) -> str:
@@ -178,6 +183,7 @@ def load_p_data() -> tuple[tuple[dict, ...], tuple[dict, ...], tuple[dict, ...]]
             note = docs_by_enc.get(enc_id, "")
             med_line = _note_medications(note)
             complaint = _note_section(note, "# Chief Complaint")
+            note_summary = _note_section(note, "# Notes")
             allergies = _note_section(note, "# Allergies")
             procs = list(dict.fromkeys(procs_by_enc.get(enc_id, [])))
             conds = list(dict.fromkeys(conds_by_enc.get(enc_id, [])))
@@ -202,6 +208,8 @@ def load_p_data() -> tuple[tuple[dict, ...], tuple[dict, ...], tuple[dict, ...]]
                 parts.append(f"Chief complaint: {complaint}")
             elif complaint:
                 parts.append("Chief complaint: No complaints.")
+            elif note_summary:
+                parts.append(f"Notes: {note_summary}")
             if allergies:
                 parts.append(f"Allergies: {allergies}.")
             if med_line:

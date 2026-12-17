@@ -214,7 +214,7 @@ function App({ onBackToLanding }: { onBackToLanding: () => void }) {
   function ask(text: string, selected?: Mode, engine?: Engine) {
     const clean = text.trim()
     if (!clean || busy) return
-    const useAgent = id === 'P001' && Boolean(config?.groq_configured) && (engine ? engine === 'groq' : true)
+    const useAgent = Boolean(config?.groq_configured) && (engine ? engine === 'groq' : true)
     const chosenEngine: Engine = engine ?? (useAgent ? 'groq' : 'local')
     let chosenMode: Mode = selected ?? mode
     if (!selected && useAgent && chosenMode === 'memory' && config?.hindsight_configured) {
@@ -260,6 +260,20 @@ function App({ onBackToLanding }: { onBackToLanding: () => void }) {
     return result.engine === 'groq' ? <details className="review-evidence">
       <summary>Original review notes ({notes.length})</summary>{notes}
     </details> : notes
+  }
+  function reviewRow(review: Review) {
+    return <article className="review-row" key={review.id}>
+      <div className="inline"><strong>{review.id}</strong>
+        <span className={'tag ' + (review.closed ? 'gray' : '')}>{review.closed ? 'Closed' : 'Open'}</span>
+        {review.synced && <span className="subtle">Sent to Hindsight</span>}
+      </div>
+      <p>{review.note}</p>{references(review.source_ids)}
+      {!review.closed && <div className="review-actions">
+        <button disabled={busy} onClick={() => setPanel({type:'close',review})}><Check/>Close review</button>
+        {!review.synced &&
+          <button disabled={busy} onClick={() => setPanel({type:'retain',review})}><Cloud/>Retry Hindsight sync</button>}
+      </div>}
+    </article>
   }
 
   return <div className="ws-shell">
@@ -592,7 +606,7 @@ function App({ onBackToLanding }: { onBackToLanding: () => void }) {
         <button className="primary" onClick={() => addReview(panel.sources)}><Plus/>Add review</button>
       </>}
       {panel.type === 'edit' && <NoteForm events={events} ids={panel.sources} busy={busy}
-        canRetain={id === 'P001' && Boolean(config?.hindsight_configured)}
+        canRetain={Boolean(config?.hindsight_configured)}
         save={(note, source_ids, retain) => changeReview('', {note, source_ids, retain},
           retain ? 'Saved to SQL & retained in Hindsight.' : 'Review saved to SQL. Try asking about open follow-ups.', retain)}/>}
       {panel.type === 'help' && <>
@@ -607,7 +621,7 @@ function App({ onBackToLanding }: { onBackToLanding: () => void }) {
       </>}
       {panel.type === 'retain' && <>
         <blockquote>{panel.review.note}</blockquote>
-        <p>Send this synthetic note and its source IDs to Hindsight Cloud for P001? This one-time operation may use credits. Keep real patient information out of the demo.</p>
+        <p>Send this synthetic note and its source IDs to Hindsight Cloud for {id}? This one-time operation may use credits. Keep real patient information out of the demo.</p>
         <button className="primary" disabled={busy} onClick={() => changeReview('/' + panel.review.id + '/retain', {}, 'Hindsight accepted the review.', true)}>
           {busy ? <LoaderCircle className="spin"/> : <Cloud/>}Send once to Hindsight</button>
       </>}

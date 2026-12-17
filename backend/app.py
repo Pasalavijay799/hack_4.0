@@ -1,4 +1,5 @@
 """Local MediBridge workspace for synthetic records. Run via start.ps1."""
+import asyncio
 import json
 import os
 import re
@@ -30,7 +31,7 @@ from typing import Annotated, Literal
 from . import groq_api
 from .demo import REVIEW
 from .fhir_loader import load_p_data
-from .memory import Review, recall_memory, retain_review
+from .memory import Review, recall_banks, retain_review_banks
 
 ROOT = Path(__file__).parent
 DEFAULT_DB = ROOT / "workspace.sqlite3"
@@ -199,7 +200,7 @@ def setup():
         if p_patients:
             already_seeded = (
                 db.execute("SELECT count(*) AS n FROM patients").fetchone()["n"] == len(p_patients)
-                and db.execute("SELECT count(*) AS n FROM events WHERE patient IN ('P001', 'P002')").fetchone()["n"] == len(p_events)
+                and db.execute("SELECT count(*) AS n FROM events WHERE patient IN ('P001', 'P002', 'P003', 'P004')").fetchone()["n"] == len(p_events)
                 and db.execute("SELECT count(*) AS n FROM fhir_resources").fetchone()["n"] == len(p_raws)
                 and db.execute("SELECT 1 FROM events WHERE id = 'A-01' OR id LIKE 'P001-%' LIMIT 1").fetchone() is None
             )
@@ -266,10 +267,25 @@ def setup():
                        ("P001", REVIEW.id, REVIEW.note, json.dumps(REVIEW.source_ids)))
 
 
+async def _startup_hindsight_sync() -> None:
+    try:
+        from .seed_hindsight import sync_patients_to_hindsight
+        await sync_patients_to_hindsight()
+    except Exception:
+        pass
+
+
 @asynccontextmanager
 async def lifespan(app):
     setup()
-    yield
+    sync_task = None
+    if DB == DEFAULT_DB and _hindsight_configured(settings()):
+        sync_task = asyncio.create_task(_startup_hindsight_sync())
+    try:
+        yield
+    finally:
+        if sync_task and not sync_task.done():
+            sync_task.cancel()
 
 
 def _allowed_hosts() -> list[str]:
@@ -351,9 +367,37 @@ def open_reviews(patient, events, db=None):
             for r in reviews(patient, events, db) if not r["closed"]]
 
 
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)]
+
+
 class AccessGrant(BaseModel):
     model_config = ConfigDict(extra="forbid")
     granted: bool
+
+
+class NewEvent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=32)]
+    hospital: Text
+    date: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\d{4}-\d{2}-\d{2}$")]
+    title: Text
+    kind: Literal["surgery", "prescribed", "stopped", "imported_history", "followup"] = "followup"
+    procedure: str | None = None
+    medicine: str | None = None
+    excerpt: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class NewPatient(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Za-z0-9_-]{2,24}$")]
+    name: Text
+    age: int = Field(ge=0, le=130)
+    sex: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=24)]
+    site: Text
+    source_file: str = "sql_api"
+    granted: bool = True
+    events: list[NewEvent] = Field(default_factory=list, max_length=100)
+    sync: bool = True
 
 
 @app.get("/api/patients")
@@ -362,6 +406,65 @@ def patients():
         people = [dict(r) for r in db.execute("SELECT id, name, age, sex, site FROM patients ORDER BY id")]
         rows = {r["patient"]: bool(r["granted"]) for r in db.execute("SELECT patient, granted FROM grants")}
     return [{**person, "granted": rows.get(person["id"], True)} for person in people]
+
+
+@app.post("/api/patients", status_code=201)
+async def add_patient(data: NewPatient, request: Request):
+    with database() as db:
+        db.execute(
+            """INSERT INTO patients(id, name, age, sex, site, source_file) VALUES (?,?,?,?,?,?)
+            ON CONFLICT (id) DO UPDATE SET
+            name=excluded.name, age=excluded.age, sex=excluded.sex,
+            site=excluded.site, source_file=excluded.source_file""",
+            (data.id, data.name, data.age, data.sex, data.site, data.source_file),
+        )
+        db.execute(
+            "INSERT INTO grants(patient, granted) VALUES (?, ?) ON CONFLICT (patient) DO UPDATE SET granted=excluded.granted",
+            (data.id, int(data.granted)),
+        )
+        if data.events:
+            db.executemany(
+                """INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?)
+                ON CONFLICT (patient, id) DO UPDATE SET
+                hospital=excluded.hospital, date=excluded.date, title=excluded.title,
+                kind=excluded.kind, procedure=excluded.procedure, medicine=excluded.medicine,
+                excerpt=excluded.excerpt""",
+                [(data.id, e.id, e.hospital, e.date, e.title, e.kind,
+                  e.procedure, e.medicine, e.excerpt) for e in data.events],
+            )
+    synced = False
+    mm_created: list[str] = []
+    notice = None
+    if data.sync and data.granted and (DB == DEFAULT_DB or request.headers.get("X-MediBridge-Cloud") == "once"):
+        if _hindsight_configured(settings()):
+            try:
+                from .seed_hindsight import sync_patients_to_hindsight
+                res = await sync_patients_to_hindsight([data.id])
+                synced = True
+                mm_created = res.get("mental_models_created", [])
+            except Exception as exc:
+                notice = f"Saved patient in SQL; Hindsight sync failed: {exc}"
+    return {
+        "patient": {"id": data.id, "name": data.name, "age": data.age, "sex": data.sex, "site": data.site, "granted": data.granted},
+        "events_added": len(data.events),
+        "hindsight_synced": synced,
+        "mental_models_created": mm_created,
+        "notice": notice,
+    }
+
+
+@app.post("/api/patients/{patient}/sync")
+async def sync_patient(patient: str, request: Request):
+    check_patient(patient)
+    if DB != DEFAULT_DB and request.headers.get("X-MediBridge-Cloud") != "once":
+        raise HTTPException(403, "Confirm one cloud operation.")
+    if not _hindsight_configured(settings()):
+        raise HTTPException(503, "Check your Hindsight settings in backend/.env.")
+    try:
+        from .seed_hindsight import sync_patients_to_hindsight
+        return await sync_patients_to_hindsight([patient])
+    except Exception as exc:
+        raise HTTPException(503, "Hindsight unavailable. Check the connection, bank and credits.") from exc
 
 
 @app.post("/api/patients/{patient}/access")
@@ -428,9 +531,6 @@ def source(patient: str, source_id: str):
     raise HTTPException(404, "Source unavailable for this patient.")
 
 
-Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)]
-
-
 class Note(BaseModel):
     model_config = ConfigDict(extra="forbid")
     note: Text
@@ -440,8 +540,9 @@ class Note(BaseModel):
 
 @app.post("/api/patients/{patient}/reviews", status_code=201)
 async def save_review(patient: str, data: Note, request: Request):
-    if data.retain and (patient != "P001" or request.headers.get("X-MediBridge-Cloud") != "once"):
-        raise HTTPException(403, "Confirm one cloud operation for demo patient P001.")
+    check_patient(patient)
+    if data.retain and request.headers.get("X-MediBridge-Cloud") != "once":
+        raise HTTPException(403, "Confirm one cloud operation.")
     valid = {e["id"] for e in timeline(patient)}
     sources = list(dict.fromkeys(data.source_ids))
     if not set(sources) <= valid:
@@ -454,8 +555,10 @@ async def save_review(patient: str, data: Note, request: Request):
     notice = None
     if data.retain:
         try:
-            async with cloud(request, patient) as (client, bank):
-                synced = await retain_review(client, bank, Review(rid, 1, data.note, tuple(sources)))
+            async with cloud(request, patient) as (client, banks):
+                synced, _ = await retain_review_banks(
+                    client, banks, Review(rid, 1, data.note, tuple(sources)), patient=patient
+                )
             if synced:
                 with database() as db:
                     db.execute("UPDATE reviews SET synced=1 WHERE patient=? AND id=?", (patient, rid))
@@ -479,11 +582,26 @@ def settings():
     return {**dotenv_values(ROOT / ".env", encoding="utf-8-sig"), **os.environ}
 
 
+def _hindsight_banks(config: dict) -> list[tuple[str, str]]:
+    banks: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for role, env_key in (
+        ("handoff", "HINDSIGHT_BANK_ID"),
+        ("exact", "HINDSIGHT_EXACT_NOTES_BANK_ID"),
+        ("brief", "HINDSIGHT_VISIT_BRIEF_BANK_ID"),
+    ):
+        bank_id = (config.get(env_key) or "").strip()
+        if bank_id and bank_id not in seen:
+            banks.append((role, bank_id))
+            seen.add(bank_id)
+    return banks
+
+
 def _hindsight_configured(config: dict) -> bool:
     key = (config.get("HINDSIGHT_API_KEY") or "").strip()
-    bank = (config.get("HINDSIGHT_BANK_ID") or "").strip()
+    banks = _hindsight_banks(config)
     url = (config.get("HINDSIGHT_BASE_URL") or "").strip().rstrip("/")
-    return bool(key and not key.startswith("gsk_") and bank and url in {
+    return bool(key and not key.startswith("gsk_") and banks and url in {
         "https://api.hindsight.ai", "https://api.hindsight.vectorize.io"
     })
 
@@ -499,28 +617,32 @@ def provider_status():
     config = settings()
     storage = "postgres" if database_url() else "sqlite"
     hindsight_ok = _hindsight_configured(config)
+    hindsight_banks = [b for _, b in _hindsight_banks(config)] if hindsight_ok else []
     try:
         groq = groq_api.Settings.read(config)
     except groq_api.GroqError as exc:
-        return {"groq_configured": False, "hindsight_configured": hindsight_ok, "model": None, "hint": str(exc), "database": storage}
-    return {"groq_configured": True, "hindsight_configured": hindsight_ok, "model": groq.model, "hint": None, "database": storage}
+        return {"groq_configured": False, "hindsight_configured": hindsight_ok, "hindsight_banks": hindsight_banks,
+                "model": None, "hint": str(exc), "database": storage}
+    return {"groq_configured": True, "hindsight_configured": hindsight_ok, "hindsight_banks": hindsight_banks,
+            "model": groq.model, "hint": None, "database": storage}
 
 
 @asynccontextmanager
 async def cloud(request: Request, patient: str):
-    if patient != "P001" or request.headers.get("X-MediBridge-Cloud") != "once":
-        raise HTTPException(403, "Confirm one cloud operation for demo patient P001.")
+    check_patient(patient)
+    if request.headers.get("X-MediBridge-Cloud") != "once":
+        raise HTTPException(403, "Confirm one cloud operation.")
     config = settings()
     key = (config.get("HINDSIGHT_API_KEY") or "").strip()
-    bank = (config.get("HINDSIGHT_BANK_ID") or "").strip()
+    banks = _hindsight_banks(config)
     url = (config.get("HINDSIGHT_BASE_URL") or "").strip().rstrip("/")
-    if not key or key.startswith("gsk_") or not bank or url not in {
+    if not key or key.startswith("gsk_") or not banks or url not in {
         "https://api.hindsight.ai", "https://api.hindsight.vectorize.io"
     }:
         raise HTTPException(503, "Check your Hindsight settings in backend/.env.")
     client = Hindsight(base_url=url, api_key=key, timeout=30, max_attempts=1)
     try:
-        yield client, bank
+        yield client, banks
     except Exception as exc:
         raise HTTPException(503, "Hindsight unavailable. Check the connection, bank and credits.") from exc
     finally:
@@ -532,8 +654,8 @@ async def sync_review(patient: str, rid: str, request: Request):
     review = next((r for r in open_reviews(patient, timeline(patient)) if r.id == rid), None)
     if not review:
         raise HTTPException(404, "Open review unavailable.")
-    async with cloud(request, patient) as (client, bank):
-        confirmed = await retain_review(client, bank, review)
+    async with cloud(request, patient) as (client, banks):
+        confirmed, _ = await retain_review_banks(client, banks, review, patient=patient)
     if not confirmed:
         raise HTTPException(503, "Hindsight did not confirm the write. The local review is saved.")
     with database() as db:
@@ -626,7 +748,7 @@ def select_groq_records(
     return chosen
 
 
-async def _persist_and_retain(patient: str, note_text: str, sources: list[str], request: Request) -> tuple[Review, bool, str | None]:
+async def _persist_and_retain(patient: str, note_text: str, sources: list[str], request: Request) -> tuple[Review, bool, str | None, list[str]]:
     rid = "R-" + uuid4().hex[:8].upper()
     clean_sources = list(dict.fromkeys(sources))
     with database() as db:
@@ -634,10 +756,11 @@ async def _persist_and_retain(patient: str, note_text: str, sources: list[str], 
                    (patient, rid, note_text, json.dumps(clean_sources)))
     review_obj = Review(rid, 1, note_text, tuple(clean_sources))
     synced = False
+    synced_banks: list[str] = []
     notice = None
     try:
-        async with cloud(request, patient) as (client, bank):
-            synced = await retain_review(client, bank, review_obj)
+        async with cloud(request, patient) as (client, banks):
+            synced, synced_banks = await retain_review_banks(client, banks, review_obj, patient=patient)
         if synced:
             with database() as db:
                 db.execute("UPDATE reviews SET synced=1 WHERE patient=? AND id=?", (patient, rid))
@@ -645,7 +768,7 @@ async def _persist_and_retain(patient: str, note_text: str, sources: list[str], 
             notice = "Saved to SQL database; Hindsight did not confirm sync."
     except HTTPException as exc:
         notice = f"Saved to SQL database; {exc.detail}"
-    return review_obj, synced, notice
+    return review_obj, synced, notice, synced_banks
 
 
 @app.post("/api/patients/{patient}/ask")
@@ -653,19 +776,19 @@ async def ask(patient: str, query: Query, request: Request):
     events = timeline(patient)
     groq = None
     if query.engine == "groq":
-        if patient != "P001" or request.headers.get("X-MediBridge-Groq") != "once":
-            raise HTTPException(403, "Confirm one Groq request for demo patient P001.")
+        if request.headers.get("X-MediBridge-Groq") != "once":
+            raise HTTPException(403, "Confirm one Groq request.")
         try:
             groq = groq_api.Settings.read(settings())
         except groq_api.GroqError as exc:
             raise HTTPException(503, str(exc)) from None
 
     retain_note = detect_retain_note(query.question) if query.mode in ("auto", "cloud") else None
-    if retain_note and patient == "P001" and request.headers.get("X-MediBridge-Cloud") == "once":
+    if retain_note and request.headers.get("X-MediBridge-Cloud") == "once":
         flag_ids = issues(events)
         sources = flag_ids if flag_ids else ([events[0]["id"]] if events else [])
         if sources:
-            review_obj, synced, notice = await _persist_and_retain(patient, retain_note, sources, request)
+            review_obj, synced, notice, synced_banks = await _persist_and_retain(patient, retain_note, sources, request)
             summary = (
                 f"I saved that follow-up note ({review_obj.id}) to the patient's SQL review log"
                 + (" and retained it in Hindsight Cloud so future visits recall it automatically." if synced else ".")
@@ -682,6 +805,7 @@ async def ask(patient: str, query: Query, request: Request):
                 "memory_status": "matched",
                 "hindsight_used": synced,
                 "hindsight_action": "retained" if synced else None,
+                "hindsight_banks": synced_banks,
             }
 
     terms = keywords(query.question)
@@ -701,22 +825,28 @@ async def ask(patient: str, query: Query, request: Request):
     matches = []
     recalled_event_ids: list[str] = []
     recalled_facts: list[str] = []
+    recalled_banks: list[str] = []
     warnings = []
     mode = query.mode
     hindsight_used = False
     hindsight_action = None
     want_cloud = query.mode == "cloud" or (
-        query.mode == "auto" and patient == "P001" and needs_hindsight(query.question)
+        query.mode == "auto" and needs_hindsight(query.question)
         and request.headers.get("X-MediBridge-Cloud") == "once"
     )
     if query.mode != "records":
         active = open_reviews(patient, events)
         valid_event_ids = [e["id"] for e in events]
+        with database() as db:
+            others = [
+                r["name"] for r in db.execute("SELECT id, name FROM patients WHERE id != ?", (patient,)).fetchall()
+            ]
         if want_cloud:
             try:
-                async with cloud(request, patient) as (client, bank):
-                    hits, recalled_event_ids, recalled_facts = await recall_memory(
-                        client, bank, query.question, active, valid_event_ids
+                async with cloud(request, patient) as (client, banks):
+                    hits, recalled_event_ids, recalled_facts, recalled_banks = await recall_banks(
+                        client, banks, query.question, active, valid_event_ids,
+                        patient=patient, excluded_names=others,
                     )
                 current = {r.document_id for r in open_reviews(patient, events)}
                 matches = [r for r in hits if r.document_id in current]
@@ -768,19 +898,19 @@ async def ask(patient: str, query: Query, request: Request):
             if (
                 new_note
                 and query.mode != "records"
-                and patient == "P001"
                 and request.headers.get("X-MediBridge-Cloud") == "once"
                 and not any(new_note.lower() == r.note.lower() for r in open_reviews(patient, events))
             ):
                 claim_sources = [sid for c in records for sid in c.get("source_ids", [])]
                 note_sources = claim_sources[:4] or issues(events) or ([events[0]["id"]] if events else [])
                 if note_sources:
-                    saved_rev, synced, save_notice = await _persist_and_retain(patient, new_note, note_sources, request)
+                    saved_rev, synced, save_notice, synced_banks = await _persist_and_retain(patient, new_note, note_sources, request)
                     matches = [saved_rev, *matches][:5]
                     if synced:
                         hindsight_used = True
                         hindsight_action = "retained"
                         mode = "cloud"
+                        recalled_banks = synced_banks
                     if save_notice:
                         warnings.append(save_notice)
             engine = "groq"
@@ -793,7 +923,8 @@ async def ask(patient: str, query: Query, request: Request):
             "model": groq.model if groq and engine == "groq" else None,
             "notice": " ".join(warnings) or None,
             "memory_status": "off" if mode == "records" else ("matched" if matches else "empty"),
-            "hindsight_used": hindsight_used, "hindsight_action": hindsight_action}
+            "hindsight_used": hindsight_used, "hindsight_action": hindsight_action,
+            "hindsight_banks": recalled_banks}
 
 
 dist = ROOT.parent / "frontend" / "dist"

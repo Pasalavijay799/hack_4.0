@@ -57,9 +57,10 @@ class WorkspaceTests(unittest.TestCase):
         self.cloud.assert_not_called()
 
     def test_each_provider_needs_its_own_confirmation(self):
-        for patient, mode, headers in [(PATIENT, "records", {}), (OTHER, "memory", GROQ),
-                                       (PATIENT, "cloud", HEADERS), (PATIENT, "cloud", GROQ)]:
+        for patient, mode, headers in [(PATIENT, "records", {}), (OTHER, "memory", {}),
+                                       (OTHER, "cloud", HEADERS), (PATIENT, "cloud", HEADERS), (PATIENT, "cloud", GROQ)]:
             self.assertEqual(self.ask(mode, patient, headers, engine="groq").status_code, 403)
+        self.assertEqual(self.ask("cloud", "/api/patients/P999", HEADERS).status_code, 403)
         self.post.assert_not_awaited()
         self.cloud.assert_not_called()
 
@@ -129,8 +130,16 @@ class WorkspaceTests(unittest.TestCase):
         self.assertIn("Meperidine", other_data["flag_detail"])
         self.assertEqual(self.client.get(PATIENT + "/fhir?limit=2").json()["total"], 610)
         self.assertEqual(self.client.get(OTHER + "/fhir?limit=2").json()["total"], 388)
+        p3 = self.client.get("/api/patients/P003/timeline").json()
+        self.assertEqual(p3["patient"]["name"], "Ravi Kumar")
+        self.assertEqual(len(p3["events"]), 8)
+        self.assertEqual(p3["flag"], ["S3-M02", "S3-E06"])
+        p4 = self.client.get("/api/patients/P004/timeline").json()
+        self.assertEqual(p4["patient"]["name"], "Anita Rao")
+        self.assertEqual(len(p4["events"]), 8)
+        self.assertEqual(p4["flag"], ["S4-M02", "S4-E06"])
         self.assertEqual(self.client.get(OTHER + "/sources/S1-M22").status_code, 404)
-        self.assertEqual(self.client.get("/api/patients/P003/timeline").status_code, 403)
+        self.assertEqual(self.client.get("/api/patients/P999/timeline").status_code, 403)
 
     def test_new_visit_persistence_and_closure(self):
         result = self.client.post(PATIENT + "/reviews", json={"note": "Call next week", "source_ids": ["S1-M22"]})
@@ -155,7 +164,7 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(self.client.post(OTHER + "/reviews", json=body).status_code, 400)
         self.assertEqual(self.client.post(PATIENT + "/reviews", json={**body, "note":" "}).status_code, 422)
         self.assertEqual(self.ask("cloud").status_code, 403)
-        self.assertEqual(self.ask("cloud", OTHER, HEADERS).status_code, 403)
+        self.assertEqual(self.ask("cloud", OTHER).status_code, 403)
         self.assertEqual(self.client.post(PATIENT + "/reviews/R-01/retain").status_code, 403)
         self.cloud.assert_not_called()
 
@@ -186,7 +195,7 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(revoked.status_code, 200)
         self.assertFalse(revoked.json()["granted"])
         listing = {p["id"]: p["granted"] for p in self.client.get("/api/patients").json()}
-        self.assertEqual(listing, {"P001": False, "P002": True})
+        self.assertEqual(listing, {"P001": False, "P002": True, "P003": True, "P004": True})
 
         self.assertEqual(self.client.get(PATIENT + "/timeline").status_code, 403)
         self.assertEqual(self.client.get(PATIENT + "/sources/S1-M22").status_code, 403)
@@ -195,7 +204,7 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(self.client.post(PATIENT + "/reviews/R-01/close").status_code, 403)
         self.assertEqual(self.client.post(PATIENT + "/reviews/R-01/retain", headers=HEADERS).status_code, 403)
         self.assertEqual(self.ask("cloud", headers=GROQ | HEADERS, engine="groq").status_code, 403)
-        self.assertEqual(self.client.post("/api/patients/P003/access", json={"granted": False}).status_code, 403)
+        self.assertEqual(self.client.post("/api/patients/P999/access", json={"granted": False}).status_code, 403)
         self.post.assert_not_awaited()
         self.cloud.assert_not_called()
 
@@ -322,3 +331,125 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual(server._allowed_hosts(), ["*"])
         with patch.dict(server.os.environ, {"ALLOWED_HOSTS": ""}):
             self.assertEqual(server._allowed_hosts(), ["localhost", "127.0.0.1", "testserver"])
+
+    def test_three_bank_hindsight_recall_and_retain(self):
+        self.config.return_value = {
+            **self.config.return_value,
+            "HINDSIGHT_BANK_ID": "Medicine M",
+            "HINDSIGHT_EXACT_NOTES_BANK_ID": "medibridge-exact-notes",
+            "HINDSIGHT_VISIT_BRIEF_BANK_ID": "medibridge-visit-brief",
+        }
+        cfg = self.client.get("/api/config").json()
+        self.assertEqual(cfg["hindsight_banks"], ["Medicine M", "medibridge-exact-notes", "medibridge-visit-brief"])
+
+        self.fake.arecall = AsyncMock(return_value=SimpleNamespace(results=[
+            SimpleNamespace(document_id="R-01-v1", text="Verify Hydrochlorothiazide status."),
+        ]))
+        self.fake.aretain = AsyncMock(return_value=SimpleNamespace(success=True, items_count=1, var_async=False))
+        self.post.return_value = httpx.Response(200, json={"choices": [{
+            "finish_reason": "stop",
+            "message": {"content": json.dumps({
+                "summary": "Patient history summarized across all three banks.",
+                "claims": [{"text": "Verify Hydrochlorothiazide status.", "source_ids": ["R-01"]}],
+                "follow_up": "",
+                "new_note": "",
+            })},
+        }]})
+        res = self.ask("auto", headers=GROQ | HEADERS, engine="groq", question="What is the patient condition and open review?").json()
+        self.assertEqual(res["hindsight_banks"], ["Medicine M", "medibridge-exact-notes", "medibridge-visit-brief"])
+        self.assertEqual(self.fake.arecall.await_count, 3)
+        for call in self.fake.arecall.await_args_list:
+            self.assertEqual(call.kwargs["tags"], ["patient:P001"])
+            self.assertEqual(call.kwargs["tags_match"], "any_strict")
+        brief_call = [c for c in self.fake.arecall.await_args_list if c.kwargs["bank_id"] == "medibridge-visit-brief"][0]
+        self.assertTrue(brief_call.kwargs.get("prefer_observations"))
+
+        save = self.client.post(
+            PATIENT + "/reviews",
+            json={"note": "Confirm blood pressure check next visit", "source_ids": ["S1-M22"], "retain": True},
+            headers=HEADERS,
+        ).json()
+        self.assertTrue(save["synced"])
+        self.assertEqual(self.fake.aretain.await_count, 3)
+
+    def test_multi_patient_groq_and_cross_patient_hindsight_isolation(self):
+        self.fake.arecall = AsyncMock(return_value=SimpleNamespace(results=[
+            SimpleNamespace(document_id="S1-E26", text="Willard Vandervort carried forward list.", tags=["patient:P001"]),
+            SimpleNamespace(document_id="R-01-v1", text="P001 secret review note.", tags=[]),
+            SimpleNamespace(document_id="S3-E06", text="Ravi Kumar imported Hydrochlorothiazide history.", tags=["patient:P003"]),
+        ]))
+        self.post.return_value = httpx.Response(200, json={"choices": [{
+            "finish_reason": "stop",
+            "message": {"content": json.dumps({
+                "summary": "Ravi Kumar has an imported medication listing for Hydrochlorothiazide.",
+                "claims": [{"text": "Hydrochlorothiazide appears on Deccan Demo Hospital list.", "source_ids": ["S3-E06"]}],
+                "follow_up": "",
+                "new_note": "",
+            })},
+        }]})
+        res = self.ask("auto", patient="/api/patients/P003", headers=GROQ | HEADERS, engine="groq",
+                       question="What medications are in Ravi Kumar's history?").json()
+        self.assertEqual(res["engine"], "groq")
+        self.assertEqual(res["mode"], "cloud")
+        self.assertEqual(self.fake.arecall.await_args.kwargs["tags"], ["patient:P003"])
+        self.assertEqual(self.fake.arecall.await_args.kwargs["tags_match"], "any_strict")
+        sent = json.dumps(self.post.await_args.kwargs["json"])
+        self.assertNotIn("Willard Vandervort", sent)
+        self.assertNotIn("P001 secret review note", sent)
+        self.assertIn("Ravi Kumar imported Hydrochlorothiazide history.", sent)
+
+    def test_add_sql_patient_auto_retains_and_creates_mental_model(self):
+        self.config.return_value = {
+            **self.config.return_value,
+            "HINDSIGHT_BANK_ID": "Medicine M",
+            "HINDSIGHT_EXACT_NOTES_BANK_ID": "medibridge-exact-notes",
+            "HINDSIGHT_VISIT_BRIEF_BANK_ID": "medibridge-visit-brief",
+        }
+        self.fake.alist_documents = AsyncMock(return_value=SimpleNamespace(items=[]))
+        self.fake.aretain_batch = AsyncMock(return_value=SimpleNamespace(success=True, items_count=1))
+        self.fake.alist_mental_models = AsyncMock(return_value=SimpleNamespace(items=[]))
+        self.fake.acreate_mental_model = AsyncMock(return_value=SimpleNamespace(operation_id="op-1"))
+
+        res = self.client.post("/api/patients", headers=HEADERS, json={
+            "id": "P005",
+            "name": "Meera Nair",
+            "age": 48,
+            "sex": "Female",
+            "site": "Apollo Demo Hospital",
+            "events": [
+                {
+                    "id": "S5-M01",
+                    "hospital": "Sunshine Demo Clinic",
+                    "date": "2024-05-10",
+                    "title": "Completed order: Metformin",
+                    "kind": "stopped",
+                    "procedure": "MedicationRequest (completed)",
+                    "medicine": "Metformin 500 mg",
+                    "excerpt": "Metformin 500 mg recorded with FHIR status 'completed' at Sunshine Demo Clinic on 2024-05-10.",
+                },
+                {
+                    "id": "S5-E01",
+                    "hospital": "Apollo Demo Hospital",
+                    "date": "2026-11-01",
+                    "title": "Imported medication history",
+                    "kind": "imported_history",
+                    "procedure": "Medication reconciliation",
+                    "excerpt": "Recorded medication list: Metformin 500 mg — imported list, current use unconfirmed.",
+                },
+            ],
+        })
+        self.assertEqual(res.status_code, 201)
+        body = res.json()
+        self.assertTrue(body["hindsight_synced"])
+        self.assertEqual(body["mental_models_created"], ["P005"])
+        self.assertEqual(self.fake.aretain_batch.await_count, 3)
+        self.fake.acreate_mental_model.assert_awaited_once()
+        mm_kwargs = self.fake.acreate_mental_model.await_args.kwargs
+        self.assertEqual(mm_kwargs["bank_id"], "medibridge-visit-brief")
+        self.assertEqual(mm_kwargs["id"], "p005-brief")
+        self.assertEqual(mm_kwargs["tags"], ["patient:P005"])
+        self.assertEqual(mm_kwargs["trigger"], {"refresh_after_consolidation": True})
+
+        tl = self.client.get("/api/patients/P005/timeline").json()
+        self.assertEqual(tl["patient"]["name"], "Meera Nair")
+        self.assertEqual(tl["flag"], ["S5-M01", "S5-E01"])

@@ -8,12 +8,13 @@ export type Workspace = { patient: Patient, events: RecordItem[], flag: string[]
 export type Mode = 'records' | 'memory' | 'cloud' | 'auto'
 export type Engine = 'local' | 'groq'
 export type ProviderStatus = {
-  groq_configured: boolean, hindsight_configured?: boolean, model: string | null, hint: string | null, database?: string
+  groq_configured: boolean, hindsight_configured?: boolean, hindsight_banks?: string[],
+  model: string | null, hint: string | null, database?: string
 }
 export type Turn = { role: 'user' | 'assistant', text: string }
 export type Answer = {
   summary?: string, follow_up?: string, hindsight_used?: boolean, hindsight_action?: 'recalled' | 'retained' | null,
-  mode: Mode, engine: Engine, model: string | null, notice: string | null,
+  hindsight_banks?: string[], mode: Mode, engine: Engine, model: string | null, notice: string | null,
   claims: { text: string, source_ids: string[], review_ids?: string[] }[], reviews: Review[]
 }
 export type ChatEntry = { id: string, question: string, answer: Answer }

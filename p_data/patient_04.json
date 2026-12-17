@@ -1,0 +1,933 @@
+[
+  {
+    "_id": "f8c20cbfc1c3786dde0cd9bbc6d8c2062ce961867b3600d802ca798561729c19",
+    "dataset": "medibridge_india_synthetic_v1",
+    "synthetic": true,
+    "patient_id": "P002",
+    "resource_type": "Patient",
+    "resource_id": "P002",
+    "encounter_id": null,
+    "provider_reference": null,
+    "provider_name": null,
+    "event_date": null,
+    "event_date_original": null,
+    "event_date_field": null,
+    "encounter_start": null,
+    "source": {
+      "archive": "generated fictional Indian demo",
+      "bundle_file": "P002.json",
+      "full_url": "urn:uuid:P002"
+    },
+    "fhir": {
+      "resourceType": "Patient",
+      "id": "P002",
+      "active": true,
+      "name": [
+        {
+          "use": "official",
+          "text": "Anita Rao",
+          "given": [
+            "Anita"
+          ],
+          "family": "Rao"
+        }
+      ],
+      "birthDate": "1987-09-23",
+      "gender": "female",
+      "address": [
+        {
+          "use": "home",
+          "line": [
+            "Sample Nagar (fictional address)"
+          ],
+          "city": "Hyderabad",
+          "state": "Telangana",
+          "postalCode": "500081",
+          "country": "IN"
+        }
+      ],
+      "meta": {
+        "tag": [
+          {
+            "system": "urn:medibridge:data",
+            "code": "synthetic"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "_id": "32af14798cefd303f04c6177036e890c378aea9c935cd311bf55a0c00c346a7b",
+    "dataset": "medibridge_india_synthetic_v1",
+    "synthetic": true,
+    "patient_id": "P002",
+    "resource_type": "Organization",
+    "resource_id": "P002-ORG-A",
+    "encounter_id": null,
+    "provider_reference": null,
+    "provider_name": null,
+    "event_date": null,
+    "event_date_original": null,
+    "event_date_field": null,
+    "encounter_start": null,
+    "source": {
+      "archive": "generated fictional Indian demo",
+      "bundle_file": "P002.json",
+      "full_url": "urn:uuid:P002-ORG-A"
+    },
+    "fhir": {
+      "resourceType": "Organization",
+      "id": "P002-ORG-A",
+      "name": "Charminar Demo Clinic",
+      "address": [
+        {
+          "line": [
+            "Fictional premises"
+          ],
+          "city": "Hyderabad",
+          "state": "Telangana",
+          "postalCode": "500002",
+          "country": "IN"
+        }
+      ]
+    }
+  },
+  {
+    "_id": "e5a3960eb5336d18bef9b7dff057f7185d783ef33f923c45a4259d52dcdcb7bc",
+    "dataset": "medibridge_india_synthetic_v1",
+    "synthetic": true,
+    "patient_id": "P002",
+    "resource_type": "Organization",
+    "resource_id": "P002-ORG-B",
+    "encounter_id": null,
+    "provider_reference": null,
+    "provider_name": null,
+    "event_date": null,
+    "event_date_original": null,
+    "event_date_field": null,
+    "encounter_start": null,
+    "source": {
+      "archive": "generated fictional Indian demo",
+      "bundle_file": "P002.json",
+      "full_url": "urn:uuid:P002-ORG-B"
+    },
+    "fhir": {
+      "resourceType": "Organization",
+      "id": "P002-ORG-B",
+      "name": "Warangal Demo Hospital",
+      "address": [
+        {
+          "line": [
+            "Fictional premises"
+          ],
+          "city": "Warangal",
+          "state": "Telangana",
+          "postalCode": "506002",
+          "country": "IN"
+        }
+      ]
+    }
+  },
+  {
+    "_id": "a4b86a3becd454be8800de9590a0d910e057a9a12aacf57f36ce216c70775886",
+    "dataset": "medibridge_india_synthetic_v1",
+    "synthetic": true,
+    "patient_id": "P002",
+    "resource_type": "Organization",
+    "resource_id": "P002-ORG-C",
+    "encounter_id": null,
+    "provider_reference": null,
+    "provider_name": null,
+    "event_date": null,
+    "event_date_original": null,
+    "event_date_field": null,
+    "encounter_start": null,
+    "source": {
+      "archive": "generated fictional Indian demo",
+      "bundle_file": "P002.json",
+      "full_url": "urn:uuid:P002-ORG-C"
+    },
+    "fhir": {
+      "resourceType": "Organization",
+      "id": "P002-ORG-C",
+      "name": "Godavari Demo Medical Centre",
+      "address": [
+        {
+          "line": [
+            "Fictional premises"
+          ],
+          "city": "Rajahmundry",
+          "state": "Andhra Pradesh",
+          "postalCode": "533101",
+          "country": "IN"
+        }
+      ]
+    }
+  },
+  {
+    "_id": "051e1ff34b8348ddde0625b136f46c15fa0a03eaee6c837701916b56fad528c1",
+    "dataset": "medibridge_india_synthetic_v1",
+    "synthetic": true,
+    "patient_id": "P002",
+    "resource_type": "Organization",
+    "resource_id": "P002-ORG-D",
+    "encounter_id": null,
+    "provider_reference": null,
+    "provider_name": null,
+    "event_date": null,
+    "event_date_original": null,
+    "event_date_field": null,
+    "encounter_start": null,
+    "source": {
+      "archive": "generated fictional Indian demo",
+      "bundle_file": "P002.json",
+      "full_url": "urn:uuid:P002-ORG-D"
+    },
+    "fhir": {
+      "resourceType": "Organization",
+      "id": "P002-ORG-D",
+      "name": "Hitech Demo Hospital",
+      "address": [
+        {
+          "line": [
+            "Fictional premises"
+          ],
+          "city": "Hyderabad",
+          "state": "Telangana",
+          "postalCode": "500081",
+          "country": "IN"
+        }
+      ]
+    }
+  },
+  {
+    "_id": "0e24e59e1c591fd614f9638f4db85d05b2e96d33b71a8c8417ab9018f8d8ba18",
+    "dataset": "medibridge_india_synthetic_v1",
+    "synthetic": true,
+    "patient_id": "P002",
+    "resource_type": "Encounter",
+    "resource_id": "P002-ENC-01",
+    "encounter_id": "P002-ENC-01",
+    "provider_reference": "Organization/P002-ORG-A",
+    "provider_name": "Charminar Demo Clinic",
+    "event_date": {
+      "$date": "2021-04-10T04:30:00Z"
+    },
+    "event_date_original": "2021-04-10T10:00:00+05:30",
+    "event_date_field": "source date (see fhir)",
+    "encounter_start": {
+      "$date": "2021-04-10T04:30:00Z"
+    },
+    "source": {
+      "archive": "generated fictional Indian demo",
+      "bundle_file": "P002.json",
+      "full_url": "urn:uuid:P002-ENC-01"
+    },
+    "fhir": {
+      "resourceType": "Encounter",
+      "id": "P002-ENC-01",
+      "status": "finished",
+      "class": {
+        "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+        "code": "AMB",
+        "display": "ambulatory"
+      },
+      "subject": {
+        "reference": "Patient/P002"
+      },
+      "period": {
+        "start": "2021-04-10T10:00:00+05:30",
+        "end": "2021-04-10T10:30:00+05:30"
+      },
+      "serviceProvider": {
+        "reference": "Organization/P002-ORG-A",
+        "display": "Charminar Demo Clinic"
+      },
+      "type": [
+        {
+          "text": "Routine consultation"
+        }
+      ]
+    }
+  },
+  {
+    "_id": "c9c1eb7cda041c0c4dfe49d3f364ac252d9a4a53419df213207c28427415d387",
+    "dataset": "medibridge_india_synthetic_v1",
+    "synthetic": true,
+    "patient_id": "P002",
+    "resource_type": "DocumentReference",
+    "resource_id": "P002-DOC-01",
+    "encounter_id": "P002-ENC-01",
+    "provider_reference": "Organization/P002-ORG-A",
+    "provider_name": "Charminar Demo Clinic",
+    "event_date": {
+      "$date": "2021-04-10T04:30:00Z"
+    },
+    "event_date_original": "2021-04-10T10:00:00+05:30",
+    "event_date_field": "source date (see fhir)",
+    "encounter_start": {
+      "$date": "2021-04-10T04:30:00Z"
+    },
+    "source": {
+      "archive": "generated fictional Indian demo",
+      "bundle_file": "P002.json",
+      "full_url": "urn:uuid:P002-DOC-01"
+    },
+    "fhir": {
+      "resourceType": "DocumentReference",
+      "id": "P002-DOC-01",
+      "status": "current",
+      "subject": {
+        "reference": "Patient/P002"
+      },
+      "date": "2021-04-10T10:00:00+05:30",
+      "description": "Routine consultation",
+      "context": {
+        "encounter": [
+          {
+            "reference": "Encounter/P002-ENC-01"
+          }
+        ]
+      },
+      "content": [
+        {
+          "attachment": {
+            "contentType": "text/plain; charset=utf-8",
+            "data": "IyBFbmNvdW50ZXIKUm91dGluZSBjb25zdWx0YXRpb24KIyBOb3RlcwpObyBtZWRpY2luZSB1c2UgZG9jdW1lbnRlZCBpbiB0aGlzIG5vdGUu",
+            "title": "Routine consultation"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "_id": "0e010be96b8c2ff9dc70345f81f659680f7f5f5ea20b2bab275fc3cd7e62e037",
+    "dataset": "medibridge_india_synthetic_v1",
+    "synthetic": true,
+    "patient_id": "P002",
+    "resource_type": "Encounter",
+    "resource_id": "P002-ENC-02",
+    "encounter_id": "P002-ENC-02",
+    "provider_reference": "Organization/P002-ORG-B",
+    "provider_name": "Warangal Demo Hospital",
+    "event_date": {
+      "$date": "2022-07-16T04:30:00Z"
+    },
+    "event_date_original": "2022-07-16T10:00:00+05:30",
+    "event_date_field": "source date (see fhir)",
+    "encounter_start": {
+      "$date": "2022-07-16T04:30:00Z"
+    },
+    "source": {
+      "archive": "generated fictional Indian demo",
+      "bundle_file": "P002.json",
+      "full_url": "urn:uuid:P002-ENC-02"
+    },
+    "fhir": {
+      "resourceType": "Encounter",
+      "id": "P002-ENC-02",
+      "status": "finished",
+      "class": {
+        "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+        "code": "AMB",
+        "display": "ambulatory"
+      },
+      "subject": {
+        "reference": "Patient/P002"
+      },
+      "period": {
+        "start": "2022-07-16T10:00:00+05:30",
+        "end": "2022-07-16T10:30:00+05:30"
+      },
+      "serviceProvider": {
+        "reference": "Organization/P002-ORG-B",
+        "display": "Warangal Demo Hospital"
+      },
+      "type": [
+        {
+          "text": "Follow-up visit"
+        }
+      ]
+    }
+  },
+  {
+    "_id": "31e85f1bddacb9fc7e0f5eae9c050e92cda6d044f1c6bea43aa14dca85a6c022",
+    "dataset": "medibridge_india_synthetic_v1",
+    "synthetic": true,
+    "patient_id": "P002",
+    "resource_type": "DocumentReference",
+    "resource_id": "P002-DOC-02",
+    "encounter_id": "P002-ENC-02",
+    "provider_reference": "Organization/P002-ORG-B",
+    "provider_name": "Warangal Demo Hospital",
+    "event_date": {
+      "$date": "2022-07-16T04:30:00Z"
+    },
+    "event_date_original": "2022-07-16T10:00:00+05:30",
+    "event_date_field": "source date (see fhir)",
+    "encounter_start": {
+      "$date": "2022-07-16T04:30:00Z"
+    },
+    "source": {
+      "archive": "generated fictional Indian demo",
+      "bundle_file": "P002.json",
+      "full_url": "urn:uuid:P002-DOC-02"
+    },
+    "fhir": {
+      "resourceType": "DocumentReference",
+      "id": "P002-DOC-02",
+      "status": "current",
+      "subject": {
+        "reference": "Patient/P002"
+      },
+      "date": "2022-07-16T10:00:00+05:30",
+      "description": "Follow-up visit",
+      "context": {
+        "encounter": [
+          {
+            "reference": "Encounter/P002-ENC-02"
+          }
+        ]
+      },
+      "content": [
+        {
+          "attachment": {
+            "contentType": "text/plain; charset=utf-8",
+            "data": "IyBFbmNvdW50ZXIKRm9sbG93LXVwIHZpc2l0CiMgTm90ZXMKRWFybGllciBjb25zdWx0YXRpb25zIHJldmlld2VkOyBubyBhZGRpdGlvbmFsIG1lZGljYXRpb24gaGlzdG9yeSBkb2N1bWVudGVkLg==",
+            "title": "Follow-up visit"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "_id": "de5aa942d4a58984c059e92c6a965c8479ff87fdc6596eb2313853ba8056ecc3",
+    "dataset": "medibridge_india_synthetic_v1",
+    "synthetic": true,
+    "patient_id": "P002",
+    "resource_type": "Encounter",
+    "resource_id": "P002-ENC-03",
+    "encounter_id": "P002-ENC-03",
+    "provider_reference": "Organization/P002-ORG-B",
+    "provider_name": "Warangal Demo Hospital",
+    "event_date": {
+      "$date": "2023-08-21T04:30:00Z"
+    },
+    "event_date_original": "2023-08-21T10:00:00+05:30",
+    "event_date_field": "source date (see fhir)",
+    "encounter_start": {
+      "$date": "2023-08-21T04:30:00Z"
+    },
+    "source": {
+      "archive": "generated fictional Indian demo",
+      "bundle_file": "P002.json",
+      "full_url": "urn:uuid:P002-ENC-03"
+    },
+    "fhir": {
+      "resourceType": "Encounter",
+      "id": "P002-ENC-03",
+      "status": "finished",
+      "class": {
+        "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+        "code": "AMB",
+        "display": "ambulatory"
+      },
+      "subject": {
+        "reference": "Patient/P002"
+      },
+      "period": {
+        "start": "2023-08-21T10:00:00+05:30",
+        "end": "2023-08-21T10:30:00+05:30"
+      },
+      "serviceProvider": {
+        "reference": "Organization/P002-ORG-B",
+        "display": "Warangal Demo Hospital"
+      },
+      "type": [
+        {
+          "text": "Medication review"
+        }
+      ]
+    }
+  },
+  {
+    "_id": "666af98929d89f89f9ff9518e0aed2b287f9c704bfac80249e9cd8a3fbf2785e",
+    "dataset": "medibridge_india_synthetic_v1",
+    "synthetic": true,
+    "patient_id": "P002",
+    "resource_type": "DocumentReference",
+    "resource_id": "P002-DOC-03",
+    "encounter_id": "P002-ENC-03",
+    "provider_reference": "Organization/P002-ORG-B",
+    "provider_name": "Warangal Demo Hospital",
+    "event_date": {
+      "$date": "2023-08-21T04:30:00Z"
+    },
+    "event_date_original": "2023-08-21T10:00:00+05:30",
+    "event_date_field": "source date (see fhir)",
+    "encounter_start": {
+      "$date": "2023-08-21T04:30:00Z"
+    },
+    "source": {
+      "archive": "generated fictional Indian demo",
+      "bundle_file": "P002.json",
+      "full_url": "urn:uuid:P002-DOC-03"
+    },
+    "fhir": {
+      "resourceType": "DocumentReference",
+      "id": "P002-DOC-03",
+      "status": "current",
+      "subject": {
+        "reference": "Patient/P002"
+      },
+      "date": "2023-08-21T10:00:00+05:30",
+      "description": "Medication review",
+      "context": {
+        "encounter": [
+          {
+            "reference": "Encounter/P002-ENC-03"
+          }
+        ]
+      },
+      "content": [
+        {
+          "attachment": {
+            "contentType": "text/plain; charset=utf-8",
+            "data": "IyBFbmNvdW50ZXIKTWVkaWNhdGlvbiByZXZpZXcKIyBOb3RlcwpDZXRpcml6aW5lIDEwIG1nIGFwcGVhcnMgYXMgYW4gb3JkZXIgaW4gdGhlIGNoYXJ0Lg==",
+            "title": "Medication review"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "_id": "f78ff11a411169bf98d5cd69b051ba1c8e5569f14780ebf42b943280079aa001",
+    "dataset": "medibridge_india_synthetic_v1",
+    "synthetic": true,
+    "patient_id": "P002",
+    "resource_type": "MedicationRequest",
+    "resource_id": "P002-MED-01",
+    "encounter_id": "P002-ENC-03",
+    "provider_reference": "Organization/P002-ORG-B",
+    "provider_name": "Warangal Demo Hospital",
+    "event_date": {
+      "$date": "2023-08-21T04:30:00Z"
+    },
+    "event_date_original": "2023-08-21T10:00:00+05:30",
+    "event_date_field": "source date (see fhir)",
+    "encounter_start": {
+      "$date": "2023-08-21T04:30:00Z"
+    },
+    "source": {
+      "archive": "generated fictional Indian demo",
+      "bundle_file": "P002.json",
+      "full_url": "urn:uuid:P002-MED-01"
+    },
+    "fhir": {
+      "resourceType": "MedicationRequest",
+      "id": "P002-MED-01",
+      "status": "active",
+      "intent": "order",
+      "subject": {
+        "reference": "Patient/P002"
+      },
+      "encounter": {
+        "reference": "Encounter/P002-ENC-03"
+      },
+      "authoredOn": "2023-08-21T10:00:00+05:30",
+      "medicationCodeableConcept": {
+        "text": "Cetirizine 10 mg"
+      },
+      "note": [
+        {
+          "text": "Historical synthetic order; not evidence of current use or a recommendation."
+        }
+      ]
+    }
+  },
+  {
+    "_id": "7fd48824df31547581a402a46e622bd74a9a38acda8d78c55b517666a07d53c4",
+    "dataset": "medibridge_india_synthetic_v1",
+    "synthetic": true,
+    "patient_id": "P002",
+    "resource_type": "Encounter",
+    "resource_id": "P002-ENC-04",
+    "encounter_id": "P002-ENC-04",
+    "provider_reference": "Organization/P002-ORG-C",
+    "provider_name": "Godavari Demo Medical Centre",
+    "event_date": {
+      "$date": "2024-03-04T04:30:00Z"
+    },
+    "event_date_original": "2024-03-04T10:00:00+05:30",
+    "event_date_field": "source date (see fhir)",
+    "encounter_start": {
+      "$date": "2024-03-04T04:30:00Z"
+    },
+    "source": {
+      "archive": "generated fictional Indian demo",
+      "bundle_file": "P002.json",
+      "full_url": "urn:uuid:P002-ENC-04"
+    },
+    "fhir": {
+      "resourceType": "Encounter",
+      "id": "P002-ENC-04",
+      "status": "finished",
+      "class": {
+        "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+        "code": "AMB",
+        "display": "ambulatory"
+      },
+      "subject": {
+        "reference": "Patient/P002"
+      },
+      "period": {
+        "start": "2024-03-04T10:00:00+05:30",
+        "end": "2024-03-04T10:30:00+05:30"
+      },
+      "serviceProvider": {
+        "reference": "Organization/P002-ORG-C",
+        "display": "Godavari Demo Medical Centre"
+      },
+      "type": [
+        {
+          "text": "Discharge record"
+        }
+      ]
+    }
+  },
+  {
+    "_id": "08f533f76b4f609b97a923fc26c9c971b9353a31df4a743071f5d42ca252324a",
+    "dataset": "medibridge_india_synthetic_v1",
+    "synthetic": true,
+    "patient_id": "P002",
+    "resource_type": "DocumentReference",
+    "resource_id": "P002-DOC-04",
+    "encounter_id": "P002-ENC-04",
+    "provider_reference": "Organization/P002-ORG-C",
+    "provider_name": "Godavari Demo Medical Centre",
+    "event_date": {
+      "$date": "2024-03-04T04:30:00Z"
+    },
+    "event_date_original": "2024-03-04T10:00:00+05:30",
+    "event_date_field": "source date (see fhir)",
+    "encounter_start": {
+      "$date": "2024-03-04T04:30:00Z"
+    },
+    "source": {
+      "archive": "generated fictional Indian demo",
+      "bundle_file": "P002.json",
+      "full_url": "urn:uuid:P002-DOC-04"
+    },
+    "fhir": {
+      "resourceType": "DocumentReference",
+      "id": "P002-DOC-04",
+      "status": "current",
+      "subject": {
+        "reference": "Patient/P002"
+      },
+      "date": "2024-03-04T10:00:00+05:30",
+      "description": "Discharge record",
+      "context": {
+        "encounter": [
+          {
+            "reference": "Encounter/P002-ENC-04"
+          }
+        ]
+      },
+      "content": [
+        {
+          "attachment": {
+            "contentType": "text/plain; charset=utf-8",
+            "data": "IyBFbmNvdW50ZXIKRGlzY2hhcmdlIHJlY29yZAojIE5vdGVzCk1lZGljYXRpb24gb3JkZXIgcmVjb3JkZWQgYXMgY29tcGxldGVkOyByZWFzb24gYW5kIGN1cnJlbnQtdXNlIHN0YXR1cyBub3QgcmVjb3JkZWQu",
+            "title": "Discharge record"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "_id": "ea6135e2a3586d26dcaaa7cf51410d0f5a1ebdbb392c7f5c27ad4cb4186edad5",
+    "dataset": "medibridge_india_synthetic_v1",
+    "synthetic": true,
+    "patient_id": "P002",
+    "resource_type": "MedicationRequest",
+    "resource_id": "P002-MED-02",
+    "encounter_id": "P002-ENC-04",
+    "provider_reference": "Organization/P002-ORG-C",
+    "provider_name": "Godavari Demo Medical Centre",
+    "event_date": {
+      "$date": "2024-03-04T04:30:00Z"
+    },
+    "event_date_original": "2024-03-04T10:00:00+05:30",
+    "event_date_field": "source date (see fhir)",
+    "encounter_start": {
+      "$date": "2024-03-04T04:30:00Z"
+    },
+    "source": {
+      "archive": "generated fictional Indian demo",
+      "bundle_file": "P002.json",
+      "full_url": "urn:uuid:P002-MED-02"
+    },
+    "fhir": {
+      "resourceType": "MedicationRequest",
+      "id": "P002-MED-02",
+      "status": "completed",
+      "intent": "order",
+      "subject": {
+        "reference": "Patient/P002"
+      },
+      "encounter": {
+        "reference": "Encounter/P002-ENC-04"
+      },
+      "authoredOn": "2024-03-04T10:00:00+05:30",
+      "medicationCodeableConcept": {
+        "text": "Cetirizine 10 mg"
+      },
+      "note": [
+        {
+          "text": "Historical synthetic order; not evidence of current use or a recommendation."
+        }
+      ]
+    }
+  },
+  {
+    "_id": "8fb4a1dfa9d6c49362e7eb7b11d9575870d34cde849227d41ce18d64c43f0115",
+    "dataset": "medibridge_india_synthetic_v1",
+    "synthetic": true,
+    "patient_id": "P002",
+    "resource_type": "DiagnosticReport",
+    "resource_id": "P002-REPORT-01",
+    "encounter_id": "P002-ENC-04",
+    "provider_reference": "Organization/P002-ORG-C",
+    "provider_name": "Godavari Demo Medical Centre",
+    "event_date": {
+      "$date": "2024-03-04T04:30:00Z"
+    },
+    "event_date_original": "2024-03-04T10:00:00+05:30",
+    "event_date_field": "source date (see fhir)",
+    "encounter_start": {
+      "$date": "2024-03-04T04:30:00Z"
+    },
+    "source": {
+      "archive": "generated fictional Indian demo",
+      "bundle_file": "P002.json",
+      "full_url": "urn:uuid:P002-REPORT-01"
+    },
+    "fhir": {
+      "resourceType": "DiagnosticReport",
+      "id": "P002-REPORT-01",
+      "status": "final",
+      "code": {
+        "text": "Demo documentation review"
+      },
+      "subject": {
+        "reference": "Patient/P002"
+      },
+      "encounter": {
+        "reference": "Encounter/P002-ENC-04"
+      },
+      "effectiveDateTime": "2024-03-04T10:00:00+05:30",
+      "conclusion": "Historical order completion recorded; no determination of current medication use."
+    }
+  },
+  {
+    "_id": "552df050aea9c41b4002e31aecae8698b47836a4dfd03981c1d103ffb122fa4d",
+    "dataset": "medibridge_india_synthetic_v1",
+    "synthetic": true,
+    "patient_id": "P002",
+    "resource_type": "Encounter",
+    "resource_id": "P002-ENC-05",
+    "encounter_id": "P002-ENC-05",
+    "provider_reference": "Organization/P002-ORG-C",
+    "provider_name": "Godavari Demo Medical Centre",
+    "event_date": {
+      "$date": "2025-01-15T04:30:00Z"
+    },
+    "event_date_original": "2025-01-15T10:00:00+05:30",
+    "event_date_field": "source date (see fhir)",
+    "encounter_start": {
+      "$date": "2025-01-15T04:30:00Z"
+    },
+    "source": {
+      "archive": "generated fictional Indian demo",
+      "bundle_file": "P002.json",
+      "full_url": "urn:uuid:P002-ENC-05"
+    },
+    "fhir": {
+      "resourceType": "Encounter",
+      "id": "P002-ENC-05",
+      "status": "finished",
+      "class": {
+        "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+        "code": "AMB",
+        "display": "ambulatory"
+      },
+      "subject": {
+        "reference": "Patient/P002"
+      },
+      "period": {
+        "start": "2025-01-15T10:00:00+05:30",
+        "end": "2025-01-15T10:30:00+05:30"
+      },
+      "serviceProvider": {
+        "reference": "Organization/P002-ORG-C",
+        "display": "Godavari Demo Medical Centre"
+      },
+      "type": [
+        {
+          "text": "Outpatient consultation"
+        }
+      ]
+    }
+  },
+  {
+    "_id": "a4cc144e2e5178d9989e5406bb3a19f0c0f98d3b278d633e2257970d4f6b7b9f",
+    "dataset": "medibridge_india_synthetic_v1",
+    "synthetic": true,
+    "patient_id": "P002",
+    "resource_type": "DocumentReference",
+    "resource_id": "P002-DOC-05",
+    "encounter_id": "P002-ENC-05",
+    "provider_reference": "Organization/P002-ORG-C",
+    "provider_name": "Godavari Demo Medical Centre",
+    "event_date": {
+      "$date": "2025-01-15T04:30:00Z"
+    },
+    "event_date_original": "2025-01-15T10:00:00+05:30",
+    "event_date_field": "source date (see fhir)",
+    "encounter_start": {
+      "$date": "2025-01-15T04:30:00Z"
+    },
+    "source": {
+      "archive": "generated fictional Indian demo",
+      "bundle_file": "P002.json",
+      "full_url": "urn:uuid:P002-DOC-05"
+    },
+    "fhir": {
+      "resourceType": "DocumentReference",
+      "id": "P002-DOC-05",
+      "status": "current",
+      "subject": {
+        "reference": "Patient/P002"
+      },
+      "date": "2025-01-15T10:00:00+05:30",
+      "description": "Outpatient consultation",
+      "context": {
+        "encounter": [
+          {
+            "reference": "Encounter/P002-ENC-05"
+          }
+        ]
+      },
+      "content": [
+        {
+          "attachment": {
+            "contentType": "text/plain; charset=utf-8",
+            "data": "IyBFbmNvdW50ZXIKT3V0cGF0aWVudCBjb25zdWx0YXRpb24KIyBOb3RlcwpQYXRpZW50IHJlcG9ydHMgZXh0ZXJuYWwgY29uc3VsdGF0aW9uOyBvcmlnaW5hbCBkb2N1bWVudCBub3Qgc3VwcGxpZWQu",
+            "title": "Outpatient consultation"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "_id": "783eeb44987ebba76fa591d520c3785e3e9945bebc9aaa47d66ee9decd086aaf",
+    "dataset": "medibridge_india_synthetic_v1",
+    "synthetic": true,
+    "patient_id": "P002",
+    "resource_type": "Encounter",
+    "resource_id": "P002-ENC-06",
+    "encounter_id": "P002-ENC-06",
+    "provider_reference": "Organization/P002-ORG-D",
+    "provider_name": "Hitech Demo Hospital",
+    "event_date": {
+      "$date": "2026-11-17T04:30:00Z"
+    },
+    "event_date_original": "2026-11-17T10:00:00+05:30",
+    "event_date_field": "source date (see fhir)",
+    "encounter_start": {
+      "$date": "2026-11-17T04:30:00Z"
+    },
+    "source": {
+      "archive": "generated fictional Indian demo",
+      "bundle_file": "P002.json",
+      "full_url": "urn:uuid:P002-ENC-06"
+    },
+    "fhir": {
+      "resourceType": "Encounter",
+      "id": "P002-ENC-06",
+      "status": "finished",
+      "class": {
+        "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+        "code": "AMB",
+        "display": "ambulatory"
+      },
+      "subject": {
+        "reference": "Patient/P002"
+      },
+      "period": {
+        "start": "2026-11-17T10:00:00+05:30",
+        "end": "2026-11-17T10:30:00+05:30"
+      },
+      "serviceProvider": {
+        "reference": "Organization/P002-ORG-D",
+        "display": "Hitech Demo Hospital"
+      },
+      "type": [
+        {
+          "text": "Imported medication history"
+        }
+      ]
+    }
+  },
+  {
+    "_id": "893b7c02e4937fa11a94846a06fe933508a710216804ec1f70b5d31c1fd21fdf",
+    "dataset": "medibridge_india_synthetic_v1",
+    "synthetic": true,
+    "patient_id": "P002",
+    "resource_type": "DocumentReference",
+    "resource_id": "P002-DOC-06",
+    "encounter_id": "P002-ENC-06",
+    "provider_reference": "Organization/P002-ORG-D",
+    "provider_name": "Hitech Demo Hospital",
+    "event_date": {
+      "$date": "2026-11-17T04:30:00Z"
+    },
+    "event_date_original": "2026-11-17T10:00:00+05:30",
+    "event_date_field": "source date (see fhir)",
+    "encounter_start": {
+      "$date": "2026-11-17T04:30:00Z"
+    },
+    "source": {
+      "archive": "generated fictional Indian demo",
+      "bundle_file": "P002.json",
+      "full_url": "urn:uuid:P002-DOC-06"
+    },
+    "fhir": {
+      "resourceType": "DocumentReference",
+      "id": "P002-DOC-06",
+      "status": "current",
+      "subject": {
+        "reference": "Patient/P002"
+      },
+      "date": "2026-11-17T10:00:00+05:30",
+      "description": "Imported medication history",
+      "context": {
+        "encounter": [
+          {
+            "reference": "Encounter/P002-ENC-06"
+          }
+        ]
+      },
+      "content": [
+        {
+          "attachment": {
+            "contentType": "text/plain; charset=utf-8",
+            "data": "IyBFbmNvdW50ZXIKSW1wb3J0ZWQgbWVkaWNhdGlvbiBoaXN0b3J5CiMgTm90ZXMKQ2V0aXJpemluZSAxMCBtZyBhcHBlYXJzIGluIGltcG9ydGVkIGhpc3Rvcnk7IHByZXNlbnQgdXNlIG5vdCB2ZXJpZmllZC4KIyBNZWRpY2F0aW9ucwpDZXRpcml6aW5lIDEwIG1nIOKAlCBpbXBvcnRlZCBoaXN0b3JpY2FsIGxpc3QsIGN1cnJlbnQgdXNlIHVuY29uZmlybWVkLg==",
+            "title": "Imported medication history"
+          }
+        }
+      ]
+    }
+  }
+]
