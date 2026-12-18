@@ -42,7 +42,6 @@ export function HeroSection({ onGetStarted, onDiscover }: HeroSectionProps) {
               trigger="load"
               hoverEffect="lift"
               textAlign="left"
-              color="#FF7600"
             />
           </h1>
 

@@ -9,12 +9,49 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from .memory import Review
 
 ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
+TRANSCRIBE_ENDPOINT = "https://api.groq.com/openai/v1/audio/transcriptions"
+TRANSCRIBE_MODEL = "whisper-large-v3-turbo"
 DEFAULT_MODEL = "openai/gpt-oss-120b"
 MODELS = {DEFAULT_MODEL, "openai/gpt-oss-20b"}
 
 
 class GroqError(Exception):
     """Only predefined messages safe for the browser."""
+
+
+async def transcribe(config: Mapping[str, str | None], audio: bytes, filename: str, content_type: str) -> str:
+    """Transcribe one short recording with Groq Whisper. The audio never reaches the
+    browser's speech service; it is sent once to Groq and only the text comes back."""
+    key = (config.get("GROQ_API_KEY") or "").strip()
+    if not key.startswith("gsk_") or not key.isascii() or not key.isprintable() or " " in key:
+        raise GroqError("Check GROQ_API_KEY in backend/.env.")
+    if not audio:
+        raise GroqError("No audio captured.")
+    if len(audio) > 25 * 1024 * 1024:
+        raise GroqError("Recording is too large (keep it under ~2 minutes).")
+    try:
+        async with httpx.AsyncClient(timeout=60, follow_redirects=False) as client:
+            response = await client.post(
+                TRANSCRIBE_ENDPOINT,
+                headers={"Authorization": "Bearer " + key},
+                files={"file": (filename or "audio.webm", audio, content_type or "audio/webm")},
+                data={"model": TRANSCRIBE_MODEL, "response_format": "json", "temperature": "0"},
+            )
+    except httpx.TimeoutException:
+        raise GroqError("Groq timed out while transcribing.") from None
+    except httpx.HTTPError:
+        raise GroqError("Could not reach Groq to transcribe.") from None
+    if response.status_code != 200:
+        raise GroqError({
+            400: "Groq could not read the audio. Try recording again.",
+            401: "Groq rejected the API key. Replace GROQ_API_KEY in backend/.env.",
+            413: "Recording is too large. Keep it short.",
+            429: "Groq's rate limit was reached. Try again later.",
+        }.get(response.status_code, "Groq transcription is unavailable."))
+    try:
+        return (response.json().get("text") or "").strip()
+    except (ValueError, AttributeError):
+        raise GroqError("Groq returned an unreadable transcript.") from None
 
 
 @dataclass(frozen=True)

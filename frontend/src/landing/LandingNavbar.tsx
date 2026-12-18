@@ -22,7 +22,7 @@ export function AyusmiritiBrand() {
       >
         <defs>
           <linearGradient id="ayuLogoGrad" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#1677E8" />
+            <stop offset="0%" stopColor="#2563EB" />
             <stop offset="100%" stopColor="#123B75" />
           </linearGradient>
         </defs>
@@ -36,12 +36,12 @@ export function AyusmiritiBrand() {
         {/* Connected clinical memory bridge */}
         <path
           d="M9 27.5C13.5 23.5 17 22 20 20C23 18 26.5 16.5 31 12.5"
-          stroke="#FF7600"
+          stroke="#2563EB"
           strokeWidth="2.4"
           strokeLinecap="round"
         />
-        <circle cx="9.5" cy="27" r="2.6" fill="#FF7600" stroke="#FFFFFF" strokeWidth="1.2" />
-        <circle cx="30.5" cy="13" r="2.6" fill="#FF7600" stroke="#FFFFFF" strokeWidth="1.2" />
+        <circle cx="9.5" cy="27" r="2.6" fill="#2563EB" stroke="#FFFFFF" strokeWidth="1.2" />
+        <circle cx="30.5" cy="13" r="2.6" fill="#2563EB" stroke="#FFFFFF" strokeWidth="1.2" />
       </svg>
       <span className="ayu-brand-wordmark">
         <span className="ayu-brand-name">AYUSMIRITI</span>

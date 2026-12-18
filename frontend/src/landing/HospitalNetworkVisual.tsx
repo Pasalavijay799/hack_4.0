@@ -1,5 +1,5 @@
 import { Brain, Hospital, MessageSquare, Sparkles, Stethoscope, UserRound } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 const VISITS = [
   {
@@ -55,21 +55,38 @@ const DOCTOR_PROMPTS = [
 export function HospitalNetworkVisual() {
   const [visitIdx, setVisitIdx] = useState(0)
   const [promptIdx, setPromptIdx] = useState(0)
+  const [paused, setPaused] = useState(false)
 
   const visit = VISITS[visitIdx]
   const prompt = DOCTOR_PROMPTS[promptIdx]
+
+  // Auto-advance through the visits + prompts so the card tells the story on its
+  // own. Pauses on hover/focus, and respects reduced-motion.
+  useEffect(() => {
+    if (paused) return
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    const timer = window.setInterval(() => {
+      setVisitIdx(i => (i + 1) % VISITS.length)
+      setPromptIdx(i => (i + 1) % DOCTOR_PROMPTS.length)
+    }, 3200)
+    return () => window.clearInterval(timer)
+  }, [paused])
 
   return (
     <div
       className="ayu-hero-panel"
       aria-label="Interactive patient and doctor clinical memory preview"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocusCapture={() => setPaused(true)}
+      onBlurCapture={() => setPaused(false)}
     >
       <div className="ayu-net-core-head" style={{ marginBottom: 10 }}>
         <div className="ayu-net-core-title">
-          <Brain size={18} color="#1677E8" />
+          <Brain size={18} color="#2563EB" />
           <span>AYUSMIRITI · Patient &amp; Doctor Context</span>
         </div>
-        <span className="ayu-net-core-badge">{visit.tag}</span>
+        <span key={visit.id} className="ayu-net-core-badge ayu-swap">{visit.tag}</span>
       </div>
 
       <div className="ayu-visit-tabs" role="tablist" aria-label="Select hospital visit">
@@ -83,7 +100,7 @@ export function HospitalNetworkVisual() {
             onClick={() => setVisitIdx(idx)}
           >
             <span className="ayu-visit-tab-hosp">
-              <Hospital size={13} color="#1677E8" />
+              <Hospital size={13} color="#2563EB" />
               {v.hospital}
             </span>
             <span className="ayu-visit-tab-doc">{v.doctor}</span>
@@ -94,18 +111,18 @@ export function HospitalNetworkVisual() {
       <div className="ayu-dialogue-box">
         <div className="ayu-dialogue-card">
           <div className="ayu-dialogue-role">
-            <UserRound size={13} color="#FF7600" />
+            <UserRound size={13} color="#2563EB" />
             <span>Patient</span>
           </div>
-          <p className="ayu-dialogue-text">{visit.patientSays}</p>
+          <p key={visit.id} className="ayu-dialogue-text ayu-swap">{visit.patientSays}</p>
         </div>
 
         <div className="ayu-dialogue-card is-doctor">
           <div className="ayu-dialogue-role">
-            <Stethoscope size={13} color="#1677E8" />
+            <Stethoscope size={13} color="#2563EB" />
             <span>Doctor Record</span>
           </div>
-          <p className="ayu-dialogue-text">{visit.doctorNotes}</p>
+          <p key={visit.id} className="ayu-dialogue-text ayu-swap">{visit.doctorNotes}</p>
         </div>
       </div>
 
@@ -121,9 +138,9 @@ export function HospitalNetworkVisual() {
             marginBottom: 8,
           }}
         >
-          <MessageSquare size={14} color="#1677E8" />
+          <MessageSquare size={14} color="#2563EB" />
           <span>Ask Ayusmiriti (Interactive Preview)</span>
-          <Sparkles size={13} color="#FF7600" style={{ marginLeft: 'auto' }} />
+          <Sparkles size={13} color="#2563EB" style={{ marginLeft: 'auto' }} />
         </div>
 
         <div className="ayu-qa-pills">
@@ -139,7 +156,7 @@ export function HospitalNetworkVisual() {
           ))}
         </div>
 
-        <div className="ayu-qa-answer">
+        <div key={prompt.id} className="ayu-qa-answer ayu-swap">
           <div>{prompt.answer}</div>
           <span className="ayu-qa-source">{prompt.source}</span>
         </div>

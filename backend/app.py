@@ -36,6 +36,9 @@ from .memory import Review, recall_banks, retain_review_banks
 ROOT = Path(__file__).parent
 DEFAULT_DB = ROOT / "workspace.sqlite3"
 DB = DEFAULT_DB
+# Set True at startup if a configured Postgres (DATABASE_URL) can't be reached, so
+# the app serves from bundled SQLite instead of crashing on boot (which 502s Render).
+_PG_FALLBACK = False
 FALLBACK_PATIENTS = {
     "P001": {"id": "P001", "name": "Ravi Kumar", "age": 46, "sex": "Male", "site": "Hospital E"},
     "P002": {"id": "P002", "name": "Anita Rao", "age": 39, "sex": "Female", "site": "Hospital E"},
@@ -142,7 +145,7 @@ def _normalize_pg_url(url: str) -> str:
 
 
 def database_url() -> str:
-    if DB != DEFAULT_DB:
+    if DB != DEFAULT_DB or _PG_FALLBACK:
         return ""
     if "DATABASE_URL" in os.environ:
         raw = (os.environ.get("DATABASE_URL") or "").strip()
@@ -177,6 +180,25 @@ def database():
 
 
 def setup():
+    """Boot the database. If a configured Postgres can't be reached, fall back to the
+    bundled SQLite so the service still starts (a crash here is what 502s Render)."""
+    global _PG_FALLBACK
+    try:
+        _setup_once()
+    except Exception as exc:
+        if database_url():
+            print(
+                f"[startup] Postgres unavailable ({type(exc).__name__}: {exc}). "
+                "Falling back to bundled SQLite.",
+                flush=True,
+            )
+            _PG_FALLBACK = True
+            _setup_once()
+        else:
+            raise
+
+
+def _setup_once():
     p_patients, p_events, p_raws = load_p_data()
     with database() as db:
         db.execute("""CREATE TABLE IF NOT EXISTS patients (
@@ -926,6 +948,33 @@ async def ask(patient: str, query: Query, request: Request):
             "memory_status": "off" if mode == "records" else ("matched" if matches else "empty"),
             "hindsight_used": hindsight_used, "hindsight_action": hindsight_action,
             "hindsight_banks": recalled_banks}
+
+
+_AUDIO_EXT = {
+    "audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "mp4",
+    "audio/mpeg": "mp3", "audio/mpga": "mp3", "audio/wav": "wav",
+    "audio/x-wav": "wav", "audio/m4a": "m4a", "audio/x-m4a": "m4a",
+}
+
+
+@app.post("/api/transcribe")
+async def transcribe_audio(request: Request):
+    """Transcribe one short voice recording with Groq Whisper (server-side), so
+    dictation does not depend on the browser's own speech service."""
+    if request.headers.get("X-MediBridge-Groq") != "once":
+        raise HTTPException(403, "Confirm one Groq request.")
+    audio = await request.body()
+    if not audio:
+        raise HTTPException(400, "No audio captured.")
+    if len(audio) > 25 * 1024 * 1024:
+        raise HTTPException(413, "Recording is too large. Keep it short.")
+    base_ctype = (request.headers.get("content-type") or "audio/webm").split(";")[0].strip().lower()
+    ext = _AUDIO_EXT.get(base_ctype, "webm")
+    try:
+        text = await groq_api.transcribe(settings(), audio, f"audio.{ext}", base_ctype)
+    except groq_api.GroqError as exc:
+        raise HTTPException(503, str(exc)) from None
+    return {"text": text}
 
 
 dist = ROOT.parent / "frontend" / "dist"

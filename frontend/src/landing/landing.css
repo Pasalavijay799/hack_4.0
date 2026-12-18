@@ -1,24 +1,118 @@
 .ayu-landing {
-  --ayu-navy: #123b75;
-  --ayu-blue: #1677e8;
-  --ayu-bright: #168bfa;
-  --ayu-light: #eaf4ff;
-  --ayu-orange: #ff7600;
-  --ayu-orange-hover: #e56700;
+  --ayu-navy: #0f1324;
+  --ayu-blue: #2563eb;
+  --ayu-bright: #3b82f6;
+  --ayu-light: #eef3ff;
+  --ayu-orange: #2563eb;
+  --ayu-orange-hover: #1d4ed8;
   --ayu-white: #ffffff;
-  --ayu-bg: #f7faff;
-  --ayu-text: #344563;
-  --ayu-muted: #5a6d8c;
-  --ayu-border: #dce8f8;
-  --ayu-shadow: 0 14px 38px rgba(18, 59, 117, 0.08);
-  --ayu-shadow-lg: 0 24px 60px rgba(18, 59, 117, 0.14);
+  --ayu-bg: #ffffff;
+  --ayu-text: #454b57;
+  --ayu-muted: #6b7280;
+  --ayu-border: #dcdfe5;
+  --ayu-grad: linear-gradient(120deg, #2563eb 0%, #3b82f6 100%);
+  --ayu-grad-soft: linear-gradient(120deg, #3b82f6 0%, #60a5fa 100%);
+  --ayu-shadow: 0 1px 2px rgba(17, 24, 39, 0.05), 0 10px 26px rgba(17, 24, 39, 0.06);
+  --ayu-shadow-lg: 0 2px 6px rgba(17, 24, 39, 0.05), 0 22px 48px rgba(17, 24, 39, 0.09);
 
+  /* Clean surface tokens (light, minimal) */
+  --ayu-glass-bg: rgba(255, 255, 255, 0.86);
+  --ayu-glass-strong: #ffffff;
+  --ayu-glass-border: #dde0e6;
+  --ayu-glass-blur: saturate(140%) blur(10px);
+  --ayu-glass-shadow: 0 1px 2px rgba(17, 24, 39, 0.04), 0 12px 30px -10px rgba(17, 24, 39, 0.12);
+
+  position: relative;
   min-height: 100vh;
   background: var(--ayu-bg);
   color: var(--ayu-text);
   font-family: 'Inter Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
-  line-height: 1.65;
+  line-height: 1.62;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
   overflow-x: hidden;
+}
+
+/* Background layer 1: faint monochrome grid across the whole page (hero included),
+   slow parallax (--ayu-par). Medical motifs live on the sections below the hero. */
+.ayu-landing::before {
+  content: '';
+  position: fixed;
+  top: -8%;
+  left: -8%;
+  right: -8%;
+  bottom: -8%;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(37, 99, 235, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(37, 99, 235, 0.07) 1px, transparent 1px);
+  background-size: 56px 56px;
+  transform: translate3d(0, calc(var(--ayu-par, 0) * 0.5px), 0);
+  will-change: transform;
+}
+
+/* Background layer 2: soft blue highlight that drifts on scroll (--ayu-glow). */
+.ayu-landing::after {
+  content: '';
+  position: fixed;
+  top: -10%;
+  left: -10%;
+  right: -10%;
+  bottom: -10%;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(55% 45% at 50% calc(14% + var(--ayu-glow, 0) * 1px), rgba(37, 99, 235, 0.06) 0%, transparent 70%),
+    radial-gradient(45% 40% at 85% calc(70% + var(--ayu-glow, 0) * -1px), rgba(37, 99, 235, 0.04) 0%, transparent 72%);
+  background-size: 100% 100%, 100% 100%;
+  transform: translate3d(0, calc(var(--ayu-par2, 0) * 1px), 0);
+  will-change: transform;
+}
+
+.ayu-landing > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* Scroll-reveal: JS adds .ayu-reveal (hidden), then .is-in when in view. */
+.ayu-reveal {
+  opacity: 0;
+  transform: translateY(26px);
+  transition: opacity 0.7s cubic-bezier(0.22, 1, 0.36, 1), transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+  transition-delay: var(--ayu-reveal-delay, 0ms);
+  will-change: opacity, transform;
+}
+
+.ayu-reveal.is-in {
+  opacity: 1;
+  transform: none;
+}
+
+/* Content-swap fade for the auto-cycling hero preview (keyed re-mount in JS). */
+.ayu-swap {
+  animation: ayuSwap 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes ayuSwap {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ayu-reveal { opacity: 1; transform: none; transition: none; }
+  .ayu-swap { animation: none; }
+  .ayu-section { background-attachment: scroll; }
+  .ayu-landing::before,
+  .ayu-landing::after,
+  .ayu-hero::before,
+  .ayu-highlight { animation: none; }
+}
+
+.ayu-landing :focus-visible {
+  outline: 2px solid var(--ayu-blue);
+  outline-offset: 2px;
+  border-radius: 6px;
 }
 
 .ayu-landing *,
@@ -42,15 +136,16 @@
   position: sticky;
   top: 0;
   z-index: 50;
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid rgba(220, 232, 248, 0.8);
+  background: rgba(255, 255, 255, 0.65);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.6);
   transition: box-shadow 0.2s ease, background 0.2s ease;
 }
 
 .ayu-navbar.is-scrolled {
-  background: rgba(255, 255, 255, 0.99);
-  box-shadow: 0 8px 28px rgba(18, 59, 117, 0.08);
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: 0 6px 30px -8px rgba(17, 24, 39, 0.14);
 }
 
 .ayu-navbar-inner {
@@ -125,27 +220,28 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  background: linear-gradient(135deg, #ff8519 0%, var(--ayu-orange) 100%);
+  background: var(--ayu-blue);
   color: var(--ayu-white);
   font-size: 14.5px;
   font-weight: 650;
+  letter-spacing: 0.01em;
   padding: 11px 22px;
   border-radius: 10px;
   border: 0;
-  box-shadow: 0 8px 20px rgba(255, 118, 0, 0.28);
-  transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.25);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
 }
 
 .ayu-btn-primary:hover {
-  transform: translateY(-1.5px);
-  box-shadow: 0 12px 26px rgba(255, 118, 0, 0.36);
-  background: linear-gradient(135deg, #ff7e0f 0%, var(--ayu-orange-hover) 100%);
+  transform: translateY(-1px);
+  background: var(--ayu-orange-hover);
+  box-shadow: 0 6px 16px -2px rgba(37, 99, 235, 0.4);
 }
 
 .ayu-btn-primary.is-lg {
-  padding: 14px 28px;
+  padding: 15px 30px;
   font-size: 15.5px;
-  border-radius: 12px;
+  border-radius: 13px;
 }
 
 .ayu-btn-secondary {
@@ -153,21 +249,23 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  background: var(--ayu-white);
+  background: var(--ayu-glass-strong);
+  backdrop-filter: var(--ayu-glass-blur);
+  -webkit-backdrop-filter: var(--ayu-glass-blur);
   color: var(--ayu-navy);
   font-size: 15px;
   font-weight: 620;
   padding: 13px 22px;
-  border-radius: 12px;
-  border: 1.5px solid #bfd8fa;
-  box-shadow: 0 4px 14px rgba(18, 59, 117, 0.06);
+  border-radius: 10px;
+  border: 1px solid var(--ayu-glass-border);
+  box-shadow: 0 1px 1px rgba(255, 255, 255, 0.7) inset, 0 2px 8px rgba(17, 24, 39, 0.06);
   transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease;
 }
 
 .ayu-btn-secondary:hover {
   transform: translateY(-1.5px);
-  border-color: var(--ayu-blue);
-  background: var(--ayu-light);
+  border-color: rgba(37, 99, 235, 0.5);
+  background: rgba(255, 255, 255, 0.85);
 }
 
 .ayu-mobile-toggle {
@@ -196,11 +294,8 @@
 /* Hero Section */
 .ayu-hero {
   position: relative;
-  padding: 36px 0 56px;
-  background:
-    radial-gradient(circle at 82% 20%, rgba(22, 139, 250, 0.14) 0%, transparent 46%),
-    radial-gradient(circle at 10% 24%, rgba(234, 244, 255, 0.95) 0%, transparent 50%),
-    linear-gradient(180deg, #ffffff 0%, #f3f8ff 100%);
+  padding: 64px 0 80px;
+  background: transparent;
   overflow: hidden;
 }
 
@@ -216,48 +311,55 @@
 .ayu-badge {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  background: var(--ayu-light);
-  color: var(--ayu-blue);
-  border: 1px solid #cde2fd;
-  padding: 6px 14px;
+  gap: 9px;
+  background: var(--ayu-glass-strong);
+  backdrop-filter: var(--ayu-glass-blur);
+  -webkit-backdrop-filter: var(--ayu-glass-blur);
+  color: var(--ayu-navy);
+  border: 1px solid var(--ayu-glass-border);
+  padding: 7px 15px 7px 13px;
   border-radius: 999px;
   font-size: 12px;
-  font-weight: 750;
-  letter-spacing: 0.06em;
+  font-weight: 700;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  margin-bottom: 20px;
+  box-shadow: 0 1px 1px rgba(255, 255, 255, 0.7) inset, 0 2px 8px rgba(17, 24, 39, 0.06);
+  margin-bottom: 22px;
 }
 
 .ayu-badge-dot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--ayu-orange);
-  box-shadow: 0 0 0 3px rgba(255, 118, 0, 0.22);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
 }
 
 .ayu-hero-title {
   display: block;
-  font-size: clamp(36px, 4.3vw, 54px);
-  font-weight: 800;
-  line-height: 1.1;
-  letter-spacing: -0.03em;
+  font-size: clamp(42px, 5.4vw, 66px);
+  font-weight: 820;
+  line-height: 1.04;
+  letter-spacing: -0.04em;
   color: var(--ayu-navy);
-  margin-bottom: 20px;
+  margin-bottom: 22px;
 }
 
 .ayu-highlight {
-  color: var(--ayu-orange);
   display: inline;
+  color: var(--ayu-blue);
+}
+
+.ayu-highlight * {
+  color: var(--ayu-blue);
 }
 
 .ayu-hero-desc {
-  font-size: 17px;
-  line-height: 1.68;
-  color: var(--ayu-text);
+  font-size: 17.5px;
+  line-height: 1.7;
+  color: var(--ayu-muted);
   max-width: 540px;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 }
 
 .ayu-hero-sub {
@@ -290,12 +392,13 @@
 /* Hero Hospital Network Illustration */
 .ayu-net-stage {
   position: relative;
-  background: rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(14px);
-  border: 1px solid #d2e4fb;
+  background: var(--ayu-glass-strong);
+  backdrop-filter: var(--ayu-glass-blur);
+  -webkit-backdrop-filter: var(--ayu-glass-blur);
+  border: 1px solid var(--ayu-glass-border);
   border-radius: 24px;
   padding: 24px;
-  box-shadow: var(--ayu-shadow-lg);
+  box-shadow: var(--ayu-glass-shadow);
   animation: ayuFadeUp 0.65s ease both;
 }
 
@@ -306,11 +409,11 @@
 }
 
 .ayu-net-hosp {
-  background: var(--ayu-white);
-  border: 1px solid #d8e7fb;
+  background: #ffffff;
+  border: 1px solid var(--ayu-border);
   border-radius: 14px;
   padding: 13px 12px;
-  box-shadow: 0 6px 18px rgba(18, 59, 117, 0.05);
+  box-shadow: 0 1px 2px rgba(17, 24, 39, 0.05);
   transition: transform 0.2s ease, border-color 0.2s ease;
 }
 
@@ -348,20 +451,29 @@
 }
 
 .ayu-net-connectors {
-  height: 44px;
+  height: 46px;
   width: 100%;
   display: block;
+  overflow: visible;
 }
 
-.ayu-flow-line {
-  stroke-dasharray: 6 6;
-  animation: ayuFlow 2.4s linear infinite;
+/* Faint static rails the data packets travel along. */
+.ayu-net-rail {
+  fill: none;
+  stroke: #cfe0f8;
+  stroke-width: 2;
+  stroke-linecap: round;
 }
 
-@keyframes ayuFlow {
-  to {
-    stroke-dashoffset: -24;
-  }
+/* Collector at the hub where packets arrive. */
+.ayu-net-hub-core {
+  fill: #2563eb;
+}
+
+.ayu-net-hub-ring {
+  fill: none;
+  stroke: #3b82f6;
+  stroke-width: 2;
 }
 
 .ayu-net-core {
@@ -369,7 +481,7 @@
   border: 1.5px solid #bfd9fa;
   border-radius: 18px;
   padding: 16px 18px;
-  box-shadow: 0 12px 30px rgba(22, 119, 232, 0.1);
+  box-shadow: 0 12px 30px rgba(37, 99, 235, 0.1);
 }
 
 .ayu-net-core-head {
@@ -378,6 +490,8 @@
   justify-content: space-between;
   gap: 10px;
   margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--ayu-border);
 }
 
 .ayu-net-core-title {
@@ -392,8 +506,9 @@
 .ayu-net-core-badge {
   font-size: 11px;
   font-weight: 700;
-  color: #c25500;
-  background: #ffe8d2;
+  color: var(--ayu-blue);
+  background: var(--ayu-light);
+  border: 1px solid #cdd6f5;
   padding: 3px 10px;
   border-radius: 999px;
 }
@@ -429,49 +544,113 @@
   background: var(--ayu-orange);
 }
 
-/* Shared Section Layout */
+/* Shared Section Layout — clean grid lines only (no icons). Squares are larger
+   and a touch stronger than the hero's grid, so the pattern reads more as you
+   scroll down the page. */
 .ayu-section {
-  padding: 44px 0;
+  padding: 72px 0;
+  background-image:
+    linear-gradient(rgba(37, 99, 235, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(37, 99, 235, 0.08) 1px, transparent 1px);
+  background-size: 84px 84px;
+  /* Anchor every section's grid to the viewport so adjacent sections' lines stay
+     aligned (no seams) and gently parallax as the content scrolls over them. */
+  background-attachment: fixed;
 }
 
 .ayu-section-white {
-  background: var(--ayu-white);
+  background-color: rgba(255, 255, 255, 0.9);
 }
 
 .ayu-section-soft {
-  background: linear-gradient(180deg, #f7faff 0%, #eef5ff 100%);
+  background-color: rgba(244, 247, 251, 0.92);
 }
 
 .ayu-section-head {
   text-align: center;
-  max-width: 740px;
-  margin: 0 auto 28px;
+  max-width: 760px;
+  margin: 0 auto 44px;
+}
+
+/* Full-width hospital image banner with an overlay caption. */
+.ayu-hospital-banner {
+  position: relative;
+  margin: 0;
+  border-radius: 20px;
+  overflow: hidden;
+  border: 1px solid var(--ayu-border);
+  box-shadow: var(--ayu-shadow-lg);
+  isolation: isolate;
+}
+
+.ayu-hospital-banner img {
+  display: block;
+  width: 100%;
+  height: clamp(220px, 34vw, 420px);
+  object-fit: cover;
+  transform: scale(1.02);
+  transition: transform 0.6s ease;
+}
+
+.ayu-hospital-banner:hover img {
+  transform: scale(1.06);
+}
+
+.ayu-hospital-banner-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: clamp(22px, 4vw, 48px);
+  background: linear-gradient(
+    to top,
+    rgba(8, 20, 48, 0.86) 0%,
+    rgba(8, 20, 48, 0.42) 42%,
+    rgba(8, 20, 48, 0.04) 74%
+  );
+  color: #ffffff;
+}
+
+.ayu-hospital-banner-overlay .ayu-eyebrow {
+  color: #93c5fd;
+  margin-bottom: 0;
+}
+
+.ayu-hospital-banner-overlay h3 {
+  font-size: clamp(20px, 2.9vw, 34px);
+  font-weight: 760;
+  line-height: 1.18;
+  letter-spacing: -0.02em;
+  max-width: 600px;
+  margin: 0;
 }
 
 .ayu-eyebrow {
   display: inline-block;
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.14em;
   color: var(--ayu-orange);
-  margin-bottom: 10px;
+  margin-bottom: 14px;
 }
 
 .ayu-section-title {
   display: block;
-  font-size: clamp(26px, 3vw, 37px);
-  font-weight: 800;
-  line-height: 1.18;
-  letter-spacing: -0.025em;
+  font-size: clamp(28px, 3.4vw, 44px);
+  font-weight: 820;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
   color: var(--ayu-navy);
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 }
 
 .ayu-section-sub {
-  font-size: 16.5px;
+  font-size: 17px;
   color: var(--ayu-muted);
-  line-height: 1.62;
+  line-height: 1.64;
 }
 
 /* Section 3: Problem Cards */
@@ -482,18 +661,21 @@
 }
 
 .ayu-card {
-  background: var(--ayu-white);
-  border: 1px solid var(--ayu-border);
-  border-radius: 18px;
-  padding: 28px 24px;
-  box-shadow: 0 8px 24px rgba(18, 59, 117, 0.05);
+  background: var(--ayu-glass-bg);
+  backdrop-filter: var(--ayu-glass-blur);
+  -webkit-backdrop-filter: var(--ayu-glass-blur);
+  border: 1px solid var(--ayu-glass-border);
+  border-radius: 20px;
+  padding: 30px 26px;
+  box-shadow: var(--ayu-glass-shadow);
   transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
 }
 
 .ayu-card:hover {
-  transform: translateY(-4px);
-  box-shadow: var(--ayu-shadow);
-  border-color: #bcd7fa;
+  transform: translateY(-5px);
+  background: var(--ayu-glass-strong);
+  box-shadow: 0 1px 1px rgba(255, 255, 255, 0.7) inset, 0 2px 6px rgba(17, 24, 39, 0.06), 0 30px 56px -18px rgba(17, 24, 39, 0.22);
+  border-color: rgba(255, 255, 255, 0.9);
 }
 
 .ayu-icon-box {
@@ -508,7 +690,7 @@
 }
 
 .ayu-icon-box.is-orange {
-  background: #fff0e2;
+  background: var(--ayu-light);
   color: var(--ayu-orange);
 }
 
@@ -540,7 +722,7 @@
 }
 
 .ayu-source-row {
-  background: var(--ayu-bg);
+  background: #ffffff;
   border: 1px solid var(--ayu-border);
   border-radius: 14px;
   padding: 15px 18px;
@@ -593,11 +775,13 @@
 }
 
 .ayu-memory-hub {
-  background: linear-gradient(155deg, #ffffff 0%, #eaf4ff 100%);
-  border: 1.5px solid #bdd9fa;
+  background: var(--ayu-glass-strong);
+  backdrop-filter: var(--ayu-glass-blur);
+  -webkit-backdrop-filter: var(--ayu-glass-blur);
+  border: 1px solid var(--ayu-glass-border);
   border-radius: 22px;
   padding: 26px;
-  box-shadow: var(--ayu-shadow);
+  box-shadow: var(--ayu-glass-shadow);
 }
 
 .ayu-memory-hub-head {
@@ -646,11 +830,11 @@
 /* Interactive Hero Patient-Doctor Card */
 .ayu-hero-panel {
   position: relative;
-  background: rgba(255, 255, 255, 0.96);
-  border: 1px solid #cce0fc;
-  border-radius: 20px;
+  background: #ffffff;
+  border: 1px solid #d2d6de;
+  border-radius: 16px;
   padding: 18px;
-  box-shadow: var(--ayu-shadow-lg);
+  box-shadow: 0 1px 2px rgba(17, 24, 39, 0.04), 0 20px 46px -18px rgba(17, 24, 39, 0.2);
   animation: ayuFadeUp 0.55s ease both;
 }
 
@@ -667,8 +851,8 @@
   align-items: flex-start;
   gap: 2px;
   padding: 9px 11px;
-  border-radius: 11px;
-  background: var(--ayu-bg);
+  border-radius: 10px;
+  background: #ffffff;
   border: 1px solid var(--ayu-border);
   text-align: left;
   cursor: pointer;
@@ -683,7 +867,7 @@
 .ayu-visit-tab.is-active {
   background: var(--ayu-light);
   border-color: var(--ayu-blue);
-  box-shadow: 0 4px 12px rgba(22, 119, 232, 0.12);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.12);
 }
 
 .ayu-visit-tab-hosp {
@@ -709,15 +893,17 @@
 }
 
 .ayu-dialogue-card {
-  background: var(--ayu-bg);
+  background: #ffffff;
   border: 1px solid var(--ayu-border);
-  border-radius: 12px;
-  padding: 10px 12px;
+  border-left: 3px solid #c3cad8;
+  border-radius: 10px;
+  padding: 10px 12px 10px 13px;
 }
 
 .ayu-dialogue-card.is-doctor {
-  background: #f5f9ff;
-  border-color: #cde2fd;
+  background: #ffffff;
+  border-color: var(--ayu-border);
+  border-left: 3px solid var(--ayu-blue);
 }
 
 .ayu-dialogue-role {
@@ -740,9 +926,9 @@
 }
 
 .ayu-qa-box {
-  background: linear-gradient(145deg, #ffffff 0%, #eef5ff 100%);
-  border: 1px solid #c7defc;
-  border-radius: 14px;
+  background: #fafbfd;
+  border: 1px solid var(--ayu-border);
+  border-radius: 12px;
   padding: 12px 14px;
 }
 
@@ -758,7 +944,7 @@
   font-weight: 620;
   color: var(--ayu-navy);
   background: var(--ayu-white);
-  border: 1px solid #cfe2fb;
+  border: 1px solid var(--ayu-border);
   border-radius: 999px;
   padding: 5px 11px;
   cursor: pointer;
@@ -777,7 +963,8 @@
 
 .ayu-qa-answer {
   background: var(--ayu-white);
-  border: 1px solid #dce9fb;
+  border: 1px solid var(--ayu-border);
+  border-left: 3px solid var(--ayu-blue);
   border-radius: 10px;
   padding: 10px 12px;
   font-size: 12.5px;
@@ -820,7 +1007,7 @@
 
 .ayu-hosp-highlight {
   border-top: 3px solid var(--ayu-blue);
-  box-shadow: 0 10px 26px rgba(18, 59, 117, 0.08);
+  box-shadow: 0 10px 26px rgba(17, 24, 39, 0.08);
 }
 
 .ayu-hosp-highlight.is-orange {
@@ -828,7 +1015,7 @@
 }
 
 .ayu-hosp-highlight:hover {
-  box-shadow: 0 14px 32px rgba(22, 119, 232, 0.14);
+  box-shadow: 0 14px 32px rgba(37, 99, 235, 0.14);
 }
 
 .ayu-core-wide {
@@ -845,7 +1032,7 @@
   overflow: hidden;
   --spot-x: 50%;
   --spot-y: 50%;
-  --spot-color: rgba(22, 119, 232, 0.13);
+  --spot-color: rgba(37, 99, 235, 0.13);
 }
 
 .ayu-spotlight-card::after {
@@ -865,11 +1052,11 @@
 .ayu-shiny-text {
   background: linear-gradient(
     110deg,
-    #1677e8 0%,
-    #1677e8 40%,
-    #ff7600 50%,
-    #1677e8 60%,
-    #1677e8 100%
+    #2563eb 0%,
+    #2563eb 40%,
+    #2563eb 50%,
+    #2563eb 60%,
+    #2563eb 100%
   );
   background-size: 220% 100%;
   -webkit-background-clip: text;
@@ -894,7 +1081,7 @@
 
 .ayu-logo-svg {
   flex-shrink: 0;
-  filter: drop-shadow(0 6px 14px rgba(22, 119, 232, 0.22));
+  filter: drop-shadow(0 6px 14px rgba(37, 99, 235, 0.22));
 }
 
 .ayu-stage-btn {
@@ -912,12 +1099,12 @@
 
 .ayu-stage-card.is-selected {
   border-color: var(--ayu-blue);
-  box-shadow: 0 14px 34px rgba(22, 119, 232, 0.14);
+  box-shadow: 0 14px 34px rgba(37, 99, 235, 0.14);
 }
 
 .ayu-stage-card.is-accent.is-selected {
   border-color: var(--ayu-orange);
-  box-shadow: 0 14px 34px rgba(255, 118, 0, 0.16);
+  box-shadow: 0 14px 34px rgba(37, 99, 235, 0.16);
 }
 
 .ayu-lifecycle-item {
@@ -996,7 +1183,7 @@
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  box-shadow: 0 4px 12px rgba(22, 119, 232, 0.14);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.14);
   transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
 }
 
@@ -1202,10 +1389,13 @@
 }
 
 .ayu-compare-card {
-  border-radius: 14px;
-  padding: 16px 18px;
-  background: var(--ayu-white);
-  border: 1px solid var(--ayu-border);
+  border-radius: 16px;
+  padding: 18px 20px;
+  background: var(--ayu-glass-bg);
+  backdrop-filter: var(--ayu-glass-blur);
+  -webkit-backdrop-filter: var(--ayu-glass-blur);
+  border: 1px solid var(--ayu-glass-border);
+  box-shadow: var(--ayu-glass-shadow);
 }
 
 .ayu-compare-card.is-without {
@@ -1216,7 +1406,7 @@
 .ayu-compare-card.is-with {
   border: 1.5px solid #ffd2a8;
   background: linear-gradient(155deg, #ffffff 0%, #fff8f0 100%);
-  box-shadow: 0 10px 26px rgba(255, 118, 0, 0.08);
+  box-shadow: 0 10px 26px rgba(37, 99, 235, 0.08);
 }
 
 .ayu-compare-badge {
@@ -1302,11 +1492,13 @@
 }
 
 .ayu-stage-card {
-  background: var(--ayu-white);
-  border: 1px solid var(--ayu-border);
+  background: var(--ayu-glass-bg);
+  backdrop-filter: var(--ayu-glass-blur);
+  -webkit-backdrop-filter: var(--ayu-glass-blur);
+  border: 1px solid var(--ayu-glass-border);
   border-radius: 18px;
   padding: 24px 20px;
-  box-shadow: 0 8px 22px rgba(18, 59, 117, 0.05);
+  box-shadow: var(--ayu-glass-shadow);
   transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
@@ -1430,8 +1622,8 @@
 }
 
 .ayu-tl-card {
-  background: var(--ayu-white);
-  border: 1px solid #dce9fb;
+  background: #ffffff;
+  border: 1px solid var(--ayu-border);
   border-radius: 12px;
   padding: 11px 14px;
 }
@@ -1484,7 +1676,7 @@
   width: 36px;
   height: 10px;
   border-radius: 999px;
-  background: radial-gradient(circle, rgba(255, 118, 0, 0.9) 0%, rgba(22, 119, 232, 0) 75%);
+  background: radial-gradient(circle, rgba(37, 99, 235, 0.9) 0%, rgba(37, 99, 235, 0) 75%);
   animation: ayuSignalTravel 3.2s linear infinite;
   pointer-events: none;
 }
@@ -1535,7 +1727,7 @@
 .ayu-journey-node.is-active {
   border-color: var(--ayu-orange);
   background: #fff9f3;
-  box-shadow: 0 12px 28px rgba(255, 118, 0, 0.14);
+  box-shadow: 0 12px 28px rgba(37, 99, 235, 0.14);
   transform: translateY(-4px);
 }
 
@@ -1551,7 +1743,7 @@
   background: var(--ayu-light);
   color: var(--ayu-blue);
   border: 2px solid var(--ayu-white);
-  box-shadow: 0 2px 8px rgba(18, 59, 117, 0.12);
+  box-shadow: 0 2px 8px rgba(17, 24, 39, 0.12);
   transition: background 0.2s ease, color 0.2s ease;
 }
 
@@ -1732,9 +1924,9 @@
 }
 
 .ayu-cta-card {
-  background: linear-gradient(135deg, #eaf4ff 0%, #dbeeff 55%, #fff1e3 100%);
-  border: 1px solid #c9e0fc;
-  border-radius: 26px;
+  background: linear-gradient(180deg, #f3f7ff 0%, #eaf1ff 100%);
+  border: 1px solid #e3e9f5;
+  border-radius: 24px;
   padding: 58px 32px;
   text-align: center;
   box-shadow: var(--ayu-shadow);
@@ -1758,8 +1950,10 @@
 
 /* Section 10: Footer */
 .ayu-footer {
-  background: var(--ayu-white);
-  border-top: 1px solid var(--ayu-border);
+  background: rgba(255, 255, 255, 0.4);
+  backdrop-filter: saturate(160%) blur(16px);
+  -webkit-backdrop-filter: saturate(160%) blur(16px);
+  border-top: 1px solid rgba(255, 255, 255, 0.6);
   padding: 20px 0;
 }
 
@@ -1830,8 +2024,7 @@
 
 /* Reduced motion support */
 @media (prefers-reduced-motion: reduce) {
-  .ayu-net-stage,
-  .ayu-flow-line {
+  .ayu-net-stage {
     animation: none;
   }
   .ayu-card,
@@ -1879,8 +2072,28 @@
     place-items: center;
   }
 
+  .ayu-container {
+    width: 92%;
+  }
+
   .ayu-hero {
-    padding: 36px 0 76px;
+    padding: 32px 0 68px;
+  }
+
+  .ayu-hero-grid {
+    gap: 30px;
+  }
+
+  .ayu-hero-title {
+    font-size: clamp(33px, 8.6vw, 48px);
+  }
+
+  .ayu-hero-desc {
+    font-size: 16px;
+  }
+
+  .ayu-hero-panel {
+    padding: 14px;
   }
 
   .ayu-net-hospitals,
@@ -1899,12 +2112,68 @@
     align-items: stretch;
   }
 
+  /* Get Started is wrapped in <Magnet>; make the wrapper + its button fill the
+     column so both CTAs are the same full width on mobile. */
+  .ayu-hero-ctas .ayu-magnet {
+    width: 100%;
+  }
+
+  .ayu-hero-ctas .ayu-btn-primary {
+    width: 100%;
+  }
+
+  /* background-attachment: fixed janks / breaks on mobile Safari -> use scroll,
+     with a finer grid so squares aren't oversized on small screens. */
   .ayu-section {
-    padding: 58px 0;
+    padding: 56px 0;
+    background-attachment: scroll;
+    background-size: 56px 56px;
   }
 
   .ayu-trust-box,
   .ayu-cta-card {
     padding: 30px 20px;
+  }
+}
+
+/* Small phones: tighten type and the hero card so nothing overflows. */
+@media (max-width: 480px) {
+  .ayu-brand-tag {
+    display: none;
+  }
+
+  .ayu-hero {
+    padding: 26px 0 56px;
+  }
+
+  .ayu-hero-title {
+    font-size: clamp(29px, 8.4vw, 40px);
+    letter-spacing: -0.03em;
+  }
+
+  .ayu-hero-sub {
+    font-size: 14px;
+  }
+
+  .ayu-net-core-head {
+    flex-wrap: wrap;
+  }
+
+  .ayu-net-core-title span {
+    font-size: 12.5px;
+  }
+
+  .ayu-net-core-badge {
+    font-size: 10px;
+    padding: 2px 8px;
+  }
+
+  .ayu-visit-tab {
+    padding: 8px 10px;
+  }
+
+  .ayu-dialogue-text,
+  .ayu-qa-answer {
+    font-size: 12px;
   }
 }

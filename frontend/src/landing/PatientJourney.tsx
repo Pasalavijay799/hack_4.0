@@ -147,7 +147,7 @@ export function PatientJourney() {
 
             <div className="ayu-jd-mid">
               <div className="ayu-jd-mem-label">
-                <Brain size={15} color="#1677E8" />
+                <Brain size={15} color="#2563EB" />
                 <span>Ayusmiriti Memory Signal</span>
               </div>
               <div className="ayu-jd-mem-text">{current.memory}</div>

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react'
 import type { Answer, ChatEntry, Mode, Patient, ProviderStatus, RecordItem } from '../api'
+import { ApiError, transcribeAudio } from '../api'
 import { Wave } from '../Wave'
 
 const SUGGESTIONS = [
@@ -83,17 +84,6 @@ function getFollowUpSuggestions(question: string, res: Answer, hasFlag: boolean)
   return Array.from(new Set(pool))
     .filter(item => item.trim().toLowerCase() !== normalizedQ)
     .slice(0, 2)
-}
-
-interface SpeechRecognitionLike {
-  lang: string
-  interimResults: boolean
-  continuous: boolean
-  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null
-  onerror: (() => void) | null
-  onend: (() => void) | null
-  start: () => void
-  stop: () => void
 }
 
 function ResponseDiagram({
@@ -219,45 +209,145 @@ export function MemoryAssistant({
 }: MemoryAssistantProps) {
   const answer = thread[thread.length - 1]?.answer
   const [listening, setListening] = useState(false)
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
-  const speechSupported =
+  const [voiceError, setVoiceError] = useState<string | null>(null)
+  const [transcribing, setTranscribing] = useState(false)
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null)
+  const chunksRef = useRef<Blob[]>([])
+  // Live mic amplitude (0..1) read imperatively by the <Wave> visualizer.
+  const levelRef = useRef(0)
+  const streamRef = useRef<MediaStream | null>(null)
+  const audioCtxRef = useRef<AudioContext | null>(null)
+  const levelRafRef = useRef(0)
+  const micSupported =
+    typeof navigator !== 'undefined' &&
+    Boolean(navigator.mediaDevices?.getUserMedia) &&
     typeof window !== 'undefined' &&
-    Boolean(
-      (window as unknown as Record<string, unknown>).SpeechRecognition ||
-        (window as unknown as Record<string, unknown>).webkitSpeechRecognition,
-    )
+    'MediaRecorder' in window
+
+  function stopMicLevel() {
+    cancelAnimationFrame(levelRafRef.current)
+    levelRef.current = 0
+    streamRef.current?.getTracks().forEach(t => t.stop())
+    streamRef.current = null
+    audioCtxRef.current?.close().catch(() => {})
+    audioCtxRef.current = null
+  }
+
+  function pickRecorderMime(): string | undefined {
+    const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4']
+    for (const t of types) {
+      if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported?.(t)) return t
+    }
+    return undefined
+  }
+
+  // Send the finished recording to the backend, which transcribes it with Groq
+  // Whisper (server-side) and returns the text — no browser speech service needed.
+  async function transcribeRecording() {
+    const chunks = chunksRef.current
+    chunksRef.current = []
+    const type = mediaRecorderRef.current?.mimeType || 'audio/webm'
+    stopMicLevel()
+    const blob = new Blob(chunks, { type })
+    if (blob.size < 1400) {
+      setVoiceError('Did not catch that — hold the mic and speak a little longer.')
+      return
+    }
+    setTranscribing(true)
+    try {
+      const text = await transcribeAudio(blob)
+      if (text) onInputChange(text)
+      else setVoiceError('No speech detected — try again.')
+    } catch (err) {
+      setVoiceError(err instanceof ApiError ? err.message : 'Transcription failed. Check your connection.')
+    } finally {
+      setTranscribing(false)
+    }
+  }
+
+  // Open the mic: drives the live <Wave> level meter and records audio for Whisper.
+  async function startVoice(): Promise<boolean> {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      streamRef.current = stream
+      const Ctx =
+        window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+      const ctx = new Ctx()
+      audioCtxRef.current = ctx
+      const analyser = ctx.createAnalyser()
+      analyser.fftSize = 512
+      ctx.createMediaStreamSource(stream).connect(analyser)
+      const data = new Uint8Array(analyser.frequencyBinCount)
+      const tick = () => {
+        analyser.getByteTimeDomainData(data)
+        let sum = 0
+        for (let i = 0; i < data.length; i++) {
+          const v = (data[i] - 128) / 128
+          sum += v * v
+        }
+        levelRef.current = Math.min(1, Math.sqrt(sum / data.length) * 3.4)
+        levelRafRef.current = requestAnimationFrame(tick)
+      }
+      tick()
+      const mime = pickRecorderMime()
+      const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream)
+      chunksRef.current = []
+      recorder.ondataavailable = e => {
+        if (e.data && e.data.size) chunksRef.current.push(e.data)
+      }
+      recorder.onstop = () => {
+        void transcribeRecording()
+      }
+      recorder.start()
+      mediaRecorderRef.current = recorder
+      return true
+    } catch {
+      setVoiceError('Microphone is blocked. Allow mic access in your browser to use voice.')
+      stopMicLevel()
+      return false
+    }
+  }
+
+  function stopVoice() {
+    setListening(false)
+    const rec = mediaRecorderRef.current
+    mediaRecorderRef.current = null
+    if (rec && rec.state !== 'inactive') {
+      try {
+        rec.stop() // onstop -> transcribeRecording() -> stopMicLevel()
+        return
+      } catch {
+        /* fall through to manual cleanup */
+      }
+    }
+    stopMicLevel()
+  }
 
   useEffect(() => {
     return () => {
-      recognitionRef.current?.stop()
+      try {
+        mediaRecorderRef.current?.stop()
+      } catch {
+        /* ignore */
+      }
+      stopMicLevel()
     }
   }, [])
 
-  function toggleVoice() {
+  async function toggleVoice() {
     if (listening) {
-      recognitionRef.current?.stop()
-      setListening(false)
+      stopVoice()
       return
     }
-    const win = window as unknown as Record<string, new () => SpeechRecognitionLike>
-    const Ctor = win.SpeechRecognition || win.webkitSpeechRecognition
-    if (!Ctor) return
-    const rec = new Ctor()
-    rec.lang = 'en-US'
-    rec.interimResults = true
-    rec.continuous = false
-    rec.onresult = e => {
-      const text = Array.from(e.results)
-        .map(r => r[0]?.transcript ?? '')
-        .join(' ')
-        .trim()
-      if (text) onInputChange(text)
+    if (transcribing) return
+    if (!micSupported) {
+      setVoiceError('Microphone is not available in this browser.')
+      return
     }
-    rec.onerror = () => setListening(false)
-    rec.onend = () => setListening(false)
-    recognitionRef.current = rec
+    setVoiceError(null)
+    const ok = await startVoice()
+    if (!ok) return
     setListening(true)
-    rec.start()
   }
 
   return (
@@ -513,7 +603,7 @@ export function MemoryAssistant({
             </div>
           ) : (
             <div className="ws-chat-welcome">
-              <Wave />
+              <Wave active={listening} levelRef={levelRef} />
               <h2>Ask about {firstName}&apos;s history</h2>
               <p>
                 {eventsCount
@@ -553,12 +643,19 @@ export function MemoryAssistant({
             onAsk(input)
           }}
         >
+          {listening && thread.length > 0 && (
+            <div className="ws-chat-wave-inline" aria-hidden="true">
+              <Wave active levelRef={levelRef} />
+            </div>
+          )}
           <input
             aria-label="Question about this patient"
             placeholder={
               listening
                 ? 'Listening… speak your clinical question'
-                : "Ask AYUSMIRITI about this patient's clinical history..."
+                : transcribing
+                  ? 'Transcribing your voice…'
+                  : "Ask AYUSMIRITI about this patient's clinical history..."
             }
             value={input}
             onChange={e => onInputChange(e.target.value)}
@@ -568,18 +665,24 @@ export function MemoryAssistant({
           <button
             type="button"
             className={`ws-chat-mic${listening ? ' is-listening' : ''}`}
-            aria-label={listening ? 'Stop voice input' : 'Start voice input'}
+            aria-label={listening ? 'Stop and transcribe' : 'Start voice input'}
             title={
-              speechSupported
-                ? listening
-                  ? 'Stop voice input'
-                  : 'Dictate question with microphone'
-                : 'Voice input requires Chrome or Edge'
+              listening
+                ? 'Stop and transcribe'
+                : transcribing
+                  ? 'Transcribing…'
+                  : 'Record a question with your microphone'
             }
-            disabled={busy || !eventsCount || !speechSupported}
+            disabled={busy || !eventsCount || !micSupported || transcribing}
             onClick={toggleVoice}
           >
-            {listening ? <MicOff size={17} /> : <Mic size={17} />}
+            {transcribing ? (
+              <LoaderCircle size={17} className="spin" />
+            ) : listening ? (
+              <MicOff size={17} />
+            ) : (
+              <Mic size={17} />
+            )}
           </button>
           <button
             type="submit"
@@ -590,6 +693,12 @@ export function MemoryAssistant({
             {busy ? <LoaderCircle size={17} className="spin" /> : <ArrowUp size={17} />}
           </button>
         </form>
+        {voiceError && (
+          <div className="ws-chat-voice-error" role="status">
+            <MicOff size={12} />
+            <span>{voiceError}</span>
+          </div>
+        )}
         <div className="ws-chat-status">
           <Cloud size={13} />
           <span>

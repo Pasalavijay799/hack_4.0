@@ -47,6 +47,23 @@ export async function api<T>(path: string, payload?: object, cloudOnce = false, 
   return data
 }
 
+export async function transcribeAudio(blob: Blob): Promise<string> {
+  const res = await fetch('/api/transcribe', {
+    method: 'POST',
+    headers: {
+      'Content-Type': blob.type || 'audio/webm',
+      'X-MediBridge-Groq': 'once',
+    },
+    body: blob,
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    const detail = typeof data.detail === 'string' ? data.detail : 'Transcription failed.'
+    throw new ApiError(res.status, detail)
+  }
+  return ((data.text as string) || '').trim()
+}
+
 export function day(date: string) {
   return new Date(date + 'T12:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })
 }

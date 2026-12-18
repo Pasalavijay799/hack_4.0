@@ -1310,6 +1310,7 @@
 }
 
 .ws-chat-composer {
+  position: relative;
   max-width: 820px;
   margin: 0 auto;
   display: flex;
@@ -1320,6 +1321,30 @@
   border-radius: 16px;
   padding: 6px 8px 6px 16px;
   box-shadow: 0 4px 16px rgba(18, 59, 117, 0.06);
+}
+
+/* Live voice wave shown across the chat bar while recording (behind the text). */
+.ws-chat-wave-inline {
+  position: absolute;
+  left: 14px;
+  right: 92px;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 40px;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.92;
+}
+
+.ws-chat-wave-inline .wave {
+  width: 100%;
+  height: 40px;
+  margin: 0;
+}
+
+.ws-chat-composer input {
+  position: relative;
+  z-index: 1;
 }
 
 .ws-chat-composer:focus-within {
@@ -1387,6 +1412,22 @@
   gap: 6px;
   font-size: 11.5px;
   color: var(--ws-muted);
+}
+
+.ws-chat-voice-error {
+  max-width: 820px;
+  margin: 8px auto 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 560;
+  color: #b42318;
+  background: #fef3f2;
+  border: 1px solid #fcdcd7;
+  border-radius: 8px;
+  padding: 6px 12px;
 }
 
 @media (max-width: 860px) {

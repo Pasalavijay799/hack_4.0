@@ -165,13 +165,13 @@ export function HowItWorks() {
                 <path
                   d="M200 0 L200 14 Q200 22 300 22 L300 38"
                   fill="none"
-                  stroke="#FF7600"
+                  stroke="#2563EB"
                   strokeWidth="2.4"
                   className="ayu-flow-line"
                 />
-                <circle cx="200" cy="4" r="3.5" fill="#1677E8" />
+                <circle cx="200" cy="4" r="3.5" fill="#2563EB" />
                 <circle cx="100" cy="35" r="3.5" fill="#9BB0CC" />
-                <circle cx="300" cy="35" r="3.5" fill="#FF7600" />
+                <circle cx="300" cy="35" r="3.5" fill="#2563EB" />
               </svg>
 
               <div className="ayu-rt-branches">
