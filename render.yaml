@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: ayusmiriti
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: PORT
+        value: "8766"
+      - key: ALLOWED_HOSTS
+        value: "*"
+      - key: DATABASE_URL
+        sync: false
+      - key: HINDSIGHT_BASE_URL
+        value: https://api.hindsight.ai
+      - key: HINDSIGHT_BANK_ID
+        value: Medicine M
+      - key: HINDSIGHT_EXACT_NOTES_BANK_ID
+        value: medibridge-exact-notes
+      - key: HINDSIGHT_VISIT_BRIEF_BANK_ID
+        value: medibridge-visit-brief
+      - key: HINDSIGHT_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
+      - key: GROQ_TIMEOUT_SECONDS
+        value: "30"
