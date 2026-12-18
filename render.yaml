@@ -27,3 +27,4 @@ services:
         value: openai/gpt-oss-120b
       - key: GROQ_TIMEOUT_SECONDS
         value: "30"
+

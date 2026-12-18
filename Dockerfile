@@ -22,3 +22,4 @@ COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
 ENV PORT=8766
 EXPOSE 8766
 CMD ["sh", "-c", "uvicorn backend.app:app --host 0.0.0.0 --port ${PORT:-8766}"]
+

@@ -78,15 +78,20 @@ export function ProviderPanel({ initial, mode, busy, ask }: {
 }
 
 export function SourceCards({events, ids}: {events: RecordItem[], ids: string[]}) {
-  return ids.map(id => {
-    const event = events.find(e => e.id === id)!
-    return <article className="source" key={id}>
+  const known = ids
+    .map(id => ({ id, event: events.find(e => e.id === id) }))
+    .filter((entry): entry is { id: string, event: RecordItem } => Boolean(entry.event))
+  if (!known.length) {
+    return <p className="subtle">These source records are no longer in this patient&apos;s timeline.</p>
+  }
+  return known.map(({ id, event }) => (
+    <article className="source" key={id}>
       <div className="inline"><FileText/>{event.hospital} · {id} <time>{day(event.date)} {event.date.slice(0,4)}</time></div>
       <h4>{event.title}</h4>
       <div className="subtle">{event.procedure}</div>
       <p>“{event.excerpt}”</p>
     </article>
-  })
+  ))
 }
 
 export function NoteForm({events, ids, busy, canRetain, save}: {

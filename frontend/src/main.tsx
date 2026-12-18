@@ -296,7 +296,9 @@ function App({ onBackToLanding }: { onBackToLanding: () => void }) {
   }
 
   function references(ids: string[]) {
-    return <div className="refs">{ids.map(key => <button key={key} onClick={() => showSource(key)}>
+    const known = ids.filter(key => events.some(e => e.id === key))
+    if (!known.length) return null
+    return <div className="refs">{known.map(key => <button key={key} onClick={() => showSource(key)}>
       <FileText size={13}/>{key}</button>)}</div>
   }
   function reviewMatches(result: Answer) {
