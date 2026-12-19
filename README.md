@@ -1,5 +1,8 @@
 # MediBridge AI (Ayusmiriti)
 
+> ### 🔗 Live Demo: **[ayusmiriti.onrender.com](https://ayusmiriti.onrender.com)**
+> Hosted on Render (free tier) — the first request may take **~30–50s** while the instance wakes from sleep, then it's instant.
+
 **MediBridge AI (Ayusmiriti)** is a multi-facility EHR clinical handoff and medication-reconciliation assistant. It consolidates longitudinal FHIR records across hospitals, highlights medication discrepancies between completed orders and later carried-forward medication lists, stores clinician follow-up reviews in PostgreSQL (Supabase) or SQLite, recalls prior open follow-ups and patient history across fresh visits using **Hindsight Cloud** (3 specialized memory banks + per-patient Mental Models), and generates citation-verified conversational summaries via **Groq**.
 
 > **Note:** Uses de-identified / Synthea FHIR patient data (`p_data/patient_01.json` – `p_data/patient_04.json`). Not for production clinical use.
