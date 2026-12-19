@@ -905,9 +905,13 @@ async def ask(patient: str, query: Query, request: Request):
             matches = matches[:5]
             history_turns = [{"role": t.role, "text": t.text} for t in query.history]
             scoped_events = select_groq_records(events, query.question, matches, recalled_event_ids)
+            with database() as db:
+                prow = db.execute("SELECT id, name, age, sex, site FROM patients WHERE id=?", (patient,)).fetchone()
+            patient_info = dict(prow) if prow else None
             generated = await groq_api.generate(
                 groq, query.question, scoped_events, matches, history_turns, recalled_facts,
                 valid_record_ids={e["id"] for e in events},
+                patient=patient_info,
             )
             if matches:
                 # A second session may have closed a task while generation was running.
