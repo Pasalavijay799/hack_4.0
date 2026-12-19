@@ -7,7 +7,7 @@
 
 > **Note:** Uses de-identified / Synthea FHIR patient data (`p_data/patient_01.json` – `p_data/patient_04.json`). Not for production clinical use.
 
-![Ayusmiriti landing page](docs/ayusmiriti-landing.png)
+![Ayusmiriti landing page](docs/ayusmiriti-landing-v2.png)
 
 ---
 
@@ -16,14 +16,14 @@
 ### Doctor Command Center (`Workspace`)
 Overview across all 4 patients (`P001`–`P004`), live Hindsight & Supabase status, and facility record distribution:
 
-![MediBridge Doctor Home workspace](docs/medibridge-workspace.png)
+![MediBridge Doctor Home workspace](docs/medibridge-workspace-v2.png)
 
 ### Memory Assistant & Multi-Facility Clinical Timeline
 Conversational Hindsight + Groq assistant (`Online · Supabase Postgres · Hindsight (3 banks) · Groq`) alongside the chronological EHR timeline with medication discrepancy alerts (`S1-M22` vs. `S1-E26`):
 
-![Ayusmiriti Memory Assistant](docs/ayusmiriti-assistant.png)
+![Ayusmiriti Memory Assistant](docs/ayusmiriti-assistant-v2.png)
 
-![Ayusmiriti Clinical Timeline](docs/ayusmiriti-timeline.png)
+![Ayusmiriti Clinical Timeline](docs/ayusmiriti-timeline-v2.png)
 
 ---
 
